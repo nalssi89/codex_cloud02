@@ -15,7 +15,7 @@
      → 장면만 생성 (F12로 렌더)
   2) 터미널(맥):
      /Applications/Blender.app/Contents/MacOS/Blender -b -P seokguram.py -- \
-         --render --views main,inside,cutaway --samples 128 --res 1920 1080 \
+         --render --views main,inside,dome,face,cutaway --samples 128 --res 1920 1080 \
          --out ./renders --save ./seokguram.blend
 """
 
@@ -368,6 +368,83 @@ def build_dome(M):
 # ---------------------------------------------------------------------------
 # 본존불
 # ---------------------------------------------------------------------------
+def _g(x, z, cx, cz, sx, sz):
+    return math.exp(-((x - cx) / sx) ** 2 - ((z - cz) / sz) ** 2)
+
+
+def _smooth(a, b, t):
+    t = min(1.0, max(0.0, (t - a) / (b - a)))
+    return t * t * (3 - 2 * t)
+
+
+def face_relief(x, z):
+    """얼굴 정면 변위(m, +면 앞으로 튀어나옴). x: 좌우, z: 머리 중심 기준 높이.
+    비례: 눈썹 +0.11 / 눈 +0.035 / 코끝 -0.045 / 입 -0.14 / 턱 -0.27"""
+    ax = abs(x)
+    d = 0.0
+    # 넓고 둥근 이마, 통통한 뺨, 둥근 턱
+    d += 0.012 * _g(x, z, 0, 0.17, 0.2, 0.08)
+    d += 0.024 * _g(ax, z, 0.19, -0.08, 0.085, 0.1)
+    d += 0.03 * _g(x, z, 0, -0.265, 0.075, 0.045)
+    d -= 0.04 * _smooth(-0.29, -0.345, z)                      # 턱 밑 → 목으로 들어감
+    d -= 0.022 * _g(ax, z, 0.29, -0.24, 0.07, 0.1)           # 갸름한 턱선
+    d -= 0.012 * _g(ax, z, 0.25, 0.06, 0.05, 0.06)           # 관자놀이
+    # 초승달 눈썹 능선 (바깥쪽으로 처지는 활 모양)
+    arc = 0.112 - 0.9 * (ax - 0.13) ** 2
+    d += 0.034 * math.exp(-((z - arc) / 0.02) ** 2) * _smooth(0.015, 0.05, ax) * (1 - _smooth(0.24, 0.3, ax))
+    # 눈두덩 아래 오목한 눈확
+    d -= 0.04 * _g(ax, z, 0.135, 0.06, 0.08, 0.035)
+    # 반쯤 감은 눈: 볼록한 윗눈꺼풀 + 아래로 향한 가는 눈매 선 (눈꼬리 살짝 올라감)
+    ex = ax - 0.135
+    eye_w = math.exp(-(ex / 0.075) ** 6)
+    slit = 0.034 + 0.12 * ex + 0.9 * ex * ex
+    d += 0.042 * eye_w * math.exp(-((z - (slit + 0.018)) / 0.02) ** 2)   # 윗눈꺼풀
+    d += 0.014 * eye_w * math.exp(-((z - (slit - 0.016)) / 0.014) ** 2)  # 아랫눈꺼풀
+    d -= 0.024 * eye_w * math.exp(-((z - slit) / 0.006) ** 2)           # 눈매 선
+    # 곧고 높은 콧대 (아래로 갈수록 넓고 높아짐)
+    t = _smooth(0.13, -0.04, z)
+    sx = 0.022 + 0.022 * t
+    d += (0.02 + 0.07 * t) * math.exp(-(x / sx) ** 2) * _smooth(-0.075, -0.035, z) * (1 - _smooth(0.1, 0.15, z))
+    d += 0.035 * _g(x, z, 0, -0.045, 0.03, 0.026)            # 코끝
+    d += 0.045 * _g(ax, z, 0.04, -0.058, 0.02, 0.018)        # 콧방울
+    d -= 0.008 * _g(ax, z, 0.022, -0.072, 0.009, 0.006)      # 콧구멍
+    d -= 0.014 * _g(ax, z, 0.07, -0.075, 0.01, 0.035)        # 콧방울 옆 주름
+    # 인중
+    d -= 0.006 * _g(x, z, 0, -0.1, 0.009, 0.018)
+    d += 0.004 * _g(ax, z, 0.014, -0.1, 0.005, 0.018)
+    # 입술: 작고 도톰, 입꼬리가 살짝 올라간 미소
+    mouth = -0.14 + 2.2 * x * x
+    mw = math.exp(-(x / 0.068) ** 4)
+    d += 0.034 * mw * math.exp(-((z - (mouth + 0.014)) / 0.013) ** 2) * (1 + 0.3 * _g(ax, 0, 0.022, 0, 0.012, 1))
+    d += 0.04 * mw * math.exp(-((z - (mouth - 0.018)) / 0.015) ** 2)
+    d -= 0.022 * mw * math.exp(-((z - mouth) / 0.0045) ** 2)            # 입술 사이
+    d -= 0.01 * _g(ax, z, 0.075, -0.13, 0.012, 0.012)                    # 보조개 같은 입꼬리
+    d -= 0.018 * _g(x, z, 0, -0.197, 0.045, 0.012)                       # 아랫입술 밑 홈
+    return d
+
+
+def build_face(M, col, hc, hr):
+    F = Builder("본존_머리", M["buddha"], col)
+    res = bmesh.ops.create_uvsphere(F.bm, u_segments=320, v_segments=192, radius=1.0,
+                                    matrix=TRS(hc, scale=hr))
+    for v in res["verts"]:
+        p = v.co - hc
+        front = -p.y / hr.y
+        if p.z < -0.15:                       # 아래턱을 짧게: 입~턱 비례를 맞춤
+            v.co.z = hc.z - 0.15 + (p.z + 0.15) * 0.6
+            p = v.co - hc
+        if front <= 0.2:
+            continue
+        w = _smooth(0.2, 0.65, front)
+        v.co.y -= face_relief(p.x, p.z) * w
+    # 백호(미간의 흰 털)
+    F.sphere(TRS(hc + Vector((0, -hr.y * 0.935 - 0.012, 0.16)), scale=(0.026, 0.02, 0.026)), 16, 10)
+    obj = F.finish()
+    mod = obj.modifiers.new("Subsurf", 'SUBSURF')
+    mod.levels, mod.render_levels = 0, 1
+    return obj
+
+
 def build_buddha(M):
     col = get_collection("본존불_Buddha")
     ped = Builder("연화대좌", M["granite"], col)
@@ -426,17 +503,15 @@ def build_buddha(M):
     B.cyl(TRS((0, by + 0.02, z0 + 2.08)), 0.21, 0.19, 0.3, 32)
     for k in range(3):
         B.cyl(TRS((0, by + 0.02, z0 + 1.98 + k * 0.08)), 0.215 - k * 0.008, 0.215 - k * 0.008, 0.015, 32)
-    # 머리
+    # 머리 — 고해상도 타원체에 얼굴 변위를 조각한 별도 오브젝트
     hc = Vector((0, by - 0.02, z0 + 2.5))
     hr = Vector((0.38, 0.4, 0.47))
-    B.sphere(TRS(hc, scale=hr), 40, 24)
-    B.sphere(TRS((0, by - 0.4, z0 + 2.47), (0.2, 0, 0), (0.045, 0.06, 0.1)), 12, 8)    # 코
-    B.sphere(TRS((0, by - 0.4, z0 + 2.66), scale=(0.028,) * 3), 10, 6)                 # 백호
+    build_face(M, col, hc, hr)
     for s in (-1, 1):
-        B.sphere(TRS((s * 0.38, by + 0.02, z0 + 2.4), scale=(0.07, 0.12, 0.27)), 14, 10)  # 긴 귀
-        B.sphere(TRS((s * 0.14, by - 0.35, z0 + 2.56), (0, 0, s * 0.1), (0.1, 0.03, 0.02)), 10, 6)  # 감은 눈
-        B.sphere(TRS((s * 0.15, by - 0.33, z0 + 2.66), (0, 0, -s * 0.15), (0.13, 0.03, 0.02)), 10, 6)  # 눈썹
-    B.sphere(TRS((0, by - 0.375, z0 + 2.34), scale=(0.08, 0.02, 0.018)), 10, 6)        # 입
+        # 길게 늘어진 귀: 귓바퀴 + 두툼한 귓불 + 안쪽 홈
+        B.sphere(TRS((s * 0.355, by + 0.04, z0 + 2.4), (0.12, 0, s * 0.06), (0.06, 0.12, 0.25)), 24, 16)
+        B.limb((s * 0.39, by + 0.0, z0 + 2.58), (s * 0.4, by - 0.02, z0 + 2.3), 0.016, 0.012, 10)
+        B.sphere(TRS((s * 0.37, by - 0.0, z0 + 2.2), scale=(0.05, 0.065, 0.075)), 16, 10)
     # 육계
     uc = Vector((0, by + 0.02, z0 + 2.97))
     ur = Vector((0.25, 0.25, 0.2))
@@ -454,9 +529,9 @@ def build_buddha(M):
             if d.y < -0.55 and zz < 0.45:      # 얼굴 쪽 제외
                 continue
             p = center + Vector((d.x * radii.x, d.y * radii.y, d.z * radii.z)) * 1.0
-            B.sphere(TRS(p, scale=(0.032,) * 3), 6, 4)
-    curls(hc, hr, 0.15, 420)
-    curls(uc, ur, -0.2, 160)
+            B.sphere(TRS(p, scale=(0.025,) * 3), 8, 6)
+    curls(hc, hr, 0.15, 700)
+    curls(uc, ur, -0.2, 260)
     ped.finish(smooth=False)
     B.finish()
 
@@ -521,7 +596,7 @@ def build_corridor_antechamber(M):
     wood.box(TRS((0, ANT_Y1 - 0.1, ANT_H - 0.2), scale=(2 * ANT_HALF + 0.4, 0.3, 0.4)))
 
     # 바닥 + 바깥 마당
-    fl.box(TRS((0, (COR_Y0 + ANT_Y1) / 2, -0.1), scale=(2 * ANT_HALF + 1, COR_Y0 - ANT_Y1, 0.2)))
+    fl.box(TRS((0, (COR_Y0 + ANT_Y1) / 2, -0.104), scale=(2 * ANT_HALF + 1, COR_Y0 - ANT_Y1, 0.2)))
     fl.box(TRS((0, ANT_Y1 - 6, -0.15), scale=(24, 12, 0.2)))
     W.finish(smooth=False)
     RL.finish()
@@ -558,13 +633,17 @@ def setup_lights():
     add_light("입구_빛", 'AREA', (0, ANT_Y1 - 1.5, 2.2), (math.radians(90), 0, 0),
               900, (1.0, 0.93, 0.82), 6.0, col)
     # 비도를 지나 본존을 비추는 빛
-    add_light("본존_스포트", 'SPOT', (0, COR_Y1, 3.0), (0, 0, 0), 1400,
+    add_light("본존_스포트", 'SPOT', (0, COR_Y1, 3.0), (0, 0, 0), 1000,
               (1.0, 0.9, 0.75), 0.6, col)
     look_at(col.objects["본존_스포트"], (0, BUDDHA_Y, 3.4))
     col.objects["본존_스포트"].data.spot_size = math.radians(55)
     col.objects["본존_스포트"].data.spot_blend = 0.6
     # 주실 내부 은은한 반사광
     add_light("주실_반사광", 'POINT', (0, -1.5, 5.5), (0, 0, 0), 250, (1.0, 0.85, 0.7), 1.5, col)
+    # 얼굴 조형이 드러나도록 비스듬한 위쪽 앞에서 부드러운 빛
+    add_light("얼굴_키라이트", 'AREA', (-1.6, BUDDHA_Y - 1.6, 5.0), (0, 0, 0), 220,
+              (1.0, 0.92, 0.82), 0.8, col)
+    look_at(col.objects["얼굴_키라이트"], (0, BUDDHA_Y - 0.3, 4.1))
     add_light("광배_림라이트", 'POINT', (0, 2.4, 2.5), (0, 0, 0), 120, (1.0, 0.8, 0.6), 0.5, col)
 
     world = bpy.context.scene.world or bpy.data.worlds.new("World")
@@ -584,6 +663,7 @@ CAMERAS = {
     "main":    ((0, ANT_Y1 + 0.8, 1.65), (0, BUDDHA_Y, 2.9), 28),
     "inside":  ((-1.1, -2.6, 1.3),       (0.2, BUDDHA_Y, 3.6), 14),
     "dome":    ((0, -1.2, 1.0),          (0, -0.3, 8.0), 12),
+    "face":    ((0.55, BUDDHA_Y - 2.1, 3.95), (0, BUDDHA_Y - 0.1, 4.08), 75),
     "cutaway": ((7.5, -13.5, 13.0),      (0, -2.5, 1.2), 30),
 }
 
@@ -652,7 +732,7 @@ def build():
     M = {
         "granite": stone_material("화강암", (0.52, 0.49, 0.45), (0.70, 0.67, 0.62), 5.0, 0.3),
         "relief":  stone_material("부조_화강암", (0.60, 0.57, 0.52), (0.76, 0.73, 0.68), 7.0, 0.2),
-        "buddha":  stone_material("본존_화강암", (0.78, 0.75, 0.70), (0.90, 0.88, 0.84), 3.0, 0.08, 0.6),
+        "buddha":  stone_material("본존_화강암", (0.68, 0.65, 0.60), (0.80, 0.77, 0.72), 3.0, 0.08, 0.6),
         "floor":   stone_material("바닥석", (0.38, 0.36, 0.33), (0.52, 0.50, 0.46), 2.0, 0.4),
         "wood":    flat_material("단청_목재", (0.32, 0.12, 0.07), 0.7),
         "shadow":  flat_material("감실_그늘", (0.05, 0.045, 0.04), 1.0),
