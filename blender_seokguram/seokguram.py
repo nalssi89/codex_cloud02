@@ -4,7 +4,7 @@
 구성
   - 전실(前室): 팔부신중 부조 8구, 금강역사 2구, 목조 지붕
   - 비도(扉道): 사천왕 부조 4구, 팔각 돌기둥 2개
-  - 주실(主室): 원형 평면(지름 약 6.8 m), 벽면 부조 15구
+  - 주실(主室): 원형 평면(판석 원 반경 12¼ 당척 ≈ 3.64 m), 벽면 부조 15구
                (범천·제석천, 문수·보현보살, 십대제자, 십일면관음),
                감실 10개, 뒷벽 연화 광배
   - 돔 천장: 5단 판석 + 주먹돌(돌못) 30개 + 연화 덮개돌
@@ -124,6 +124,24 @@ class Builder:
                                         matrix=Matrix.Translation(center))
         low = [v for v in res["verts"] if v.co.z < center.z - 1e-4]
         bmesh.ops.delete(self.bm, geom=low, context='VERTS')
+
+    def tube(self, r_in, r_out, z0, z1, a0=0.0, a1=math.tau, seg=96):
+        """두꺼운 원통 벽(부채꼴 가능)."""
+        bm, vs = self.bm, []
+        for i in range(seg + 1):
+            a = a0 + (a1 - a0) * i / seg
+            c, s_ = math.cos(a), math.sin(a)
+            vs.append([bm.verts.new((r * c, r * s_, z)) for r in (r_in, r_out) for z in (z0, z1)])
+        for i in range(seg):
+            A, B_ = vs[i], vs[i + 1]   # 인덱스: 0 안쪽아래 1 안쪽위 2 바깥아래 3 바깥위
+            bm.faces.new((A[1], A[0], B_[0], B_[1]))   # 안쪽 면
+            bm.faces.new((A[2], A[3], B_[3], B_[2]))   # 바깥 면
+            bm.faces.new((A[3], A[1], B_[1], B_[3]))   # 윗면
+            bm.faces.new((A[0], A[2], B_[2], B_[0]))   # 아랫면
+        if (a1 - a0) < math.tau - 1e-6:
+            for E, rev in ((vs[0], False), (vs[-1], True)):
+                f = (E[0], E[1], E[3], E[2])
+                bm.faces.new(f[::-1] if rev else f)
 
     def limb(self, p1, p2, r1, r2, seg=16):
         p1, p2 = Vector(p1), Vector(p2)
@@ -362,6 +380,13 @@ def build_rotunda(M):
         relief.sphere(F @ TRS(((hr_ - 0.06) * math.cos(t), 0.08, hz + (hr_ - 0.06) * math.sin(t)),
                               scale=(0.035,) * 3), 8, 6)
 
+    # 벽 뒤 뒤채움 석재 — 이음매 틈으로 바깥이 보이지 않게
+    back = Builder("주실_뒤채움", M["granite"], col)
+    ga = -math.pi / 2 + GAP_ANG + 0.02
+    back.tube(R + PANEL_T + 0.05, R + 1.6, -0.2, LINTEL_TOP + 0.05, ga, ga + math.tau - 2 * (GAP_ANG + 0.02))
+    back.tube(R + 0.62 + 0.5, R + 1.6, LINTEL_TOP, WALL_H + 0.3, 0, math.tau)
+    back.finish(smooth=False)
+
     # 바닥
     floor = Builder("주실_바닥", M["floor"], col)
     floor.cyl(TRS((0, 0, -0.1)), R + 0.6, R + 0.6, 0.2, 96)
@@ -539,7 +564,7 @@ def build_buddha(M):
     # 왼쪽 어깨를 덮은 가사(편단우견) 주름
     for k in range(4):
         B.sphere(TRS((0.22 - k * 0.11, by - 0.36, z0 + 1.2 + k * 0.15),
-                     (0, 0.75, 0), (0.035, 0.04, 0.26)), 12, 8)
+                     (0, 0.75, 0), (0.03, 0.03, 0.17)), 12, 8)
     # 오른팔 — 항마촉지인: 손끝이 오른 무릎 앞을 가리킴
     sh_r = (-0.68, by + 0.05, z0 + 1.66)
     el_r = (-0.9, by - 0.12, z0 + 1.0)
@@ -760,6 +785,9 @@ CAMERAS = {
 
 def make_camera(name):
     loc, tgt, lens = CAMERAS[name]
+    if name == "face":   # 실측 크기로 옮겨진 머리 중심(HEAD_C)을 따라감
+        tgt = HEAD_C + Vector((0, -0.1, -0.05))
+        loc = HEAD_C + Vector((0.6, -2.7, -0.2))
     cd = bpy.data.cameras.new("CAM_" + name)
     cd.lens = lens
     cd.clip_start = 0.05
