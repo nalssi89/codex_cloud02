@@ -8,20 +8,22 @@
                (범천·제석천, 문수·보현보살, 십대제자, 십일면관음),
                감실 10개, 뒷벽 연화 광배
   - 돔 천장: 5단 판석 + 주먹돌(돌못) 30개 + 연화 덮개돌
-  - 본존불: 항마촉지인 좌상, 팔각 연화대좌, 나발(螺髮)
+  - 본존불: 음함수(SDF) 조각 — 항마촉지인, 편단우견 가사와 옷주름, 나발(螺髮), 연화대좌
+  - 부조상: 입체로 조각한 뒤 깊이를 눌러 만든 돋을새김 (제자·보살·천부·사천왕·금강역사·팔부신중)
 
 사용법
   1) Blender GUI: Scripting 탭에서 이 파일을 열고 ▶ Run Script
      → 장면만 생성 (F12로 렌더)
   2) 터미널(맥):
      /Applications/Blender.app/Contents/MacOS/Blender -b -P seokguram.py -- \
-         --render --views main,inside,dome,face,cutaway --samples 128 --res 1920 1080 \
+         --render --views main,inside,ref,face,cutaway --samples 128 --res 1920 1080 \
          --out ./renders --save ./seokguram.blend
 """
 
 import bpy
 import bmesh
 import math
+import numpy as np
 import os
 import sys
 from mathutils import Matrix, Vector, Euler
@@ -192,16 +194,30 @@ def stone_material(name, c1, c2, scale=6.0, bump=0.25, rough=0.8):
     ramp = N.new("ShaderNodeValToRGB")
     ramp.color_ramp.elements[0].color = (*c1, 1)
     ramp.color_ramp.elements[1].color = (*c2, 1)
-    ramp.color_ramp.elements[0].position = 0.35
-    ramp.color_ramp.elements[1].position = 0.65
+    ramp.color_ramp.elements[0].position = 0.38
+    ramp.color_ramp.elements[1].position = 0.62
     bmp = N.new("ShaderNodeBump")
     bmp.inputs["Strength"].default_value = bump
-    bmp.inputs["Distance"].default_value = 0.01   # 기본값 1 m는 법선을 뒤집어 검게 나옴
+    bmp.inputs["Distance"].default_value = 0.006  # 기본값 1 m는 법선을 뒤집어 검게 나옴
+    # 화강암 알갱이: 아주 잔 노이즈를 색과 요철 양쪽에 섞는다
+    grain = N.new("ShaderNodeTexNoise")
+    grain.inputs["Scale"].default_value = 420.0
+    grain.inputs["Detail"].default_value = 2.0
+    mixc = N.new("ShaderNodeMath"); mixc.operation = 'MULTIPLY_ADD'
+    mixc.inputs[1].default_value = 0.45            # grain*0.45 + noise*0.55 근사
+    mixh = N.new("ShaderNodeMath"); mixh.operation = 'ADD'
+    half = N.new("ShaderNodeMath"); half.operation = 'MULTIPLY'; half.inputs[1].default_value = 0.55
     L.new(tc.outputs["Object"], noise.inputs["Vector"])
     L.new(tc.outputs["Object"], fine.inputs["Vector"])
-    L.new(noise.outputs["Fac"], ramp.inputs["Fac"])
+    L.new(tc.outputs["Object"], grain.inputs["Vector"])
+    L.new(noise.outputs["Fac"], half.inputs[0])
+    L.new(grain.outputs["Fac"], mixc.inputs[0])
+    L.new(half.outputs[0], mixc.inputs[2])
+    L.new(mixc.outputs[0], ramp.inputs["Fac"])
     L.new(ramp.outputs["Color"], bsdf.inputs["Base Color"])
-    L.new(fine.outputs["Fac"], bmp.inputs["Height"])
+    L.new(fine.outputs["Fac"], mixh.inputs[0])
+    L.new(grain.outputs["Fac"], mixh.inputs[1])
+    L.new(mixh.outputs[0], bmp.inputs["Height"])
     L.new(bmp.outputs["Normal"], bsdf.inputs["Normal"])
     bsdf.inputs["Roughness"].default_value = rough
     return mat
@@ -216,56 +232,636 @@ def flat_material(name, color, rough=0.9):
 
 
 # ---------------------------------------------------------------------------
-# 부조상 (벽면 국소좌표에서)
+# 음함수(SDF) 조각 도구 — 형태를 부드럽게 이어 붙인 뒤 메시로 추출
+#   (numpy만 사용: Blender 내장 파이썬에서 그대로 동작)
 # ---------------------------------------------------------------------------
-def relief_figure(B, F, kind="disciple", z0=0.35, h=1.95):
-    """F: frame 행렬. 국소 y>0 이 방 안쪽(판석 앞면은 y=0)."""
-    def L(x, y, z, sx, sy, sz, rot=(0, 0, 0)):
-        return F @ TRS((x, y, z), rot, (sx, sy, sz))
+def _rot3(rot):
+    return np.array(Euler(rot, 'XYZ').to_matrix().inverted(), dtype=np.float32)
 
-    w = {"disciple": 0.26, "deva": 0.30, "bodhi": 0.28, "guanyin": 0.30,
-         "king": 0.36, "vajra": 0.40, "guardian": 0.32}[kind]
-    head_z = z0 + h - 0.14
-    # 발 받침(연꽃 / 바위)
-    B.sphere(L(0, 0.03, z0 + 0.05, w * 1.3, 0.06, 0.07), 16, 8)
-    # 옷자락(하체)
-    B.sphere(L(0, 0.02, z0 + h * 0.33, w * 0.95, 0.07, h * 0.33), 20, 12)
-    # 상체
-    B.sphere(L(0, 0.03, z0 + h * 0.66, w, 0.08, h * 0.2), 20, 12)
-    # 팔
+
+def sd_ellipsoid(c, r, rot=None):
+    c = np.asarray(c, np.float32)
+    r = np.asarray(r, np.float32)
+    Rm = None if rot is None else _rot3(rot)
+
+    def f(X, Y, Z):
+        x, y, z = X - c[0], Y - c[1], Z - c[2]
+        if Rm is not None:
+            x, y, z = (Rm[0, 0] * x + Rm[0, 1] * y + Rm[0, 2] * z,
+                       Rm[1, 0] * x + Rm[1, 1] * y + Rm[1, 2] * z,
+                       Rm[2, 0] * x + Rm[2, 1] * y + Rm[2, 2] * z)
+        k0 = np.sqrt((x / r[0]) ** 2 + (y / r[1]) ** 2 + (z / r[2]) ** 2)
+        k1 = np.sqrt((x / r[0] ** 2) ** 2 + (y / r[1] ** 2) ** 2 + (z / r[2] ** 2) ** 2)
+        return np.where(k1 > 1e-9, k0 * (k0 - 1.0) / np.maximum(k1, 1e-9), -float(r.min()))
+    m = float(r.max())
+    return f, c - m, c + m
+
+
+def sd_capsule(a, b, ra, rb=None, yscale=1.0):
+    """끝이 둥근 원뿔대. yscale<1 이면 앞뒤로 납작한 단면."""
+    a = np.asarray(a, np.float32)
+    b = np.asarray(b, np.float32)
+    rb = ra if rb is None else rb
+    sc = np.array((1, 1 / yscale, 1), np.float32)
+    ba = (b - a) * sc
+    L2 = float(ba @ ba) + 1e-12
+
+    def f(X, Y, Z):
+        px, py, pz = X - a[0], (Y - a[1]) / yscale, Z - a[2]
+        t = np.clip((px * ba[0] + py * ba[1] + pz * ba[2]) / L2, 0, 1)
+        dx, dy, dz = px - ba[0] * t, py - ba[1] * t, pz - ba[2] * t
+        return (np.sqrt(dx * dx + dy * dy + dz * dz) - (ra + (rb - ra) * t)) * min(1.0, yscale)
+    m = max(ra, rb)
+    return f, np.minimum(a, b) - m, np.maximum(a, b) + m
+
+
+def sd_torus(c, R_, r_):
+    """xz 평면에 놓인 고리."""
+    c = np.asarray(c, np.float32)
+
+    def f(X, Y, Z):
+        q = np.sqrt((X - c[0]) ** 2 + (Z - c[2]) ** 2) - R_
+        return np.sqrt(q * q + (Y - c[1]) ** 2) - r_
+    m = R_ + r_
+    return f, c - m, c + m
+
+
+def sstep(a, b, t):
+    t = np.clip((t - a) / (b - a), 0.0, 1.0)
+    return t * t * (3 - 2 * t)
+
+
+def gauss(x, z, cx, cz, sx, sz):
+    return np.exp(-((x - cx) / sx) ** 2 - ((z - cz) / sz) ** 2)
+
+
+def pulse(q, period, sharp=3):
+    """주기적인 옷주름 능선 (0..1)."""
+    return (0.5 + 0.5 * np.cos(2 * np.pi * q / period)) ** sharp
+
+
+class Field:
+    def __init__(self, lo, hi, h):
+        self.lo = np.asarray(lo, np.float32)
+        self.h = float(h)
+        self.n = np.ceil((np.asarray(hi, np.float32) - self.lo) / h).astype(int) + 1
+        self.f = np.full(self.n, 10.0, np.float32)
+
+    def region(self, lo=None, hi=None):
+        if lo is None:
+            i0, i1 = np.zeros(3, int), self.n.copy()
+        else:
+            i0 = np.clip(np.floor((np.asarray(lo) - self.lo) / self.h).astype(int), 0, self.n - 1)
+            i1 = np.clip(np.ceil((np.asarray(hi) - self.lo) / self.h).astype(int) + 1, 1, self.n)
+        sl = tuple(slice(a, b) for a, b in zip(i0, i1))
+        ax = [(self.lo[d] + self.h * np.arange(i0[d], i1[d])).astype(np.float32) for d in range(3)]
+        X, Y, Z = np.meshgrid(*ax, indexing='ij', sparse=True)
+        return sl, X, Y, Z
+
+    def add(self, prim, k=0.0):
+        """부드러운 합집합 (k: 이음매를 뭉개는 폭)."""
+        fn, lo, hi = prim
+        pad = k + 3 * self.h
+        sl, X, Y, Z = self.region(lo - pad, hi + pad)
+        d = np.broadcast_to(fn(X, Y, Z), self.f[sl].shape).astype(np.float32)
+        f = self.f[sl]
+        if k > 0:
+            t = np.clip(0.5 + 0.5 * (f - d) / k, 0, 1)
+            self.f[sl] = f * (1 - t) + d * t - k * t * (1 - t)
+        else:
+            self.f[sl] = np.minimum(f, d)
+
+    def cut(self, prim, k=0.0):
+        """부드러운 차집합 (파내기)."""
+        fn, lo, hi = prim
+        pad = k + 3 * self.h
+        sl, X, Y, Z = self.region(lo - pad, hi + pad)
+        d = -np.broadcast_to(fn(X, Y, Z), self.f[sl].shape).astype(np.float32)
+        f = self.f[sl]
+        if k > 0:
+            t = np.clip(0.5 - 0.5 * (f - d) / k, 0, 1)
+            self.f[sl] = f * (1 - t) + d * t + k * t * (1 - t)
+        else:
+            self.f[sl] = np.maximum(f, d)
+
+    def dist(self, prims, lo=None, hi=None):
+        """여러 도형까지의 최소 거리 (영역 마스크용)."""
+        sl, X, Y, Z = self.region(lo, hi)
+        d = None
+        for fn, _, _ in prims:
+            v = fn(X, Y, Z)
+            d = v if d is None else np.minimum(d, v)
+        return np.broadcast_to(d, self.f[sl].shape)
+
+    def to_mesh(self, name):
+        V, Q = surface_nets(self.f, self.lo, self.h)
+        me = bpy.data.meshes.new(name)
+        me.vertices.add(len(V))
+        me.vertices.foreach_set("co", V.ravel())
+        me.loops.add(Q.size)
+        me.loops.foreach_set("vertex_index", Q.ravel())
+        me.polygons.add(len(Q))
+        me.polygons.foreach_set("loop_start", np.arange(0, Q.size, 4))
+        me.polygons.foreach_set("loop_total", np.full(len(Q), 4))
+        me.polygons.foreach_set("use_smooth", np.ones(len(Q), bool))
+        me.update(calc_edges=True)
+        return me
+
+
+def surface_nets(f, lo, h):
+    """Naive Surface Nets: 부호가 바뀌는 격자 모서리마다 사각형 하나."""
+    shape = np.array(f.shape)
+    cshape = shape - 1
+    pos_all, lin_all, edges = [], [], []
+    for ax in range(3):
+        a = [slice(None)] * 3
+        b = [slice(None)] * 3
+        a[ax], b[ax] = slice(0, -1), slice(1, None)
+        f0, f1 = f[tuple(a)], f[tuple(b)]
+        c = (f0 < 0) != (f1 < 0)
+        idx = np.argwhere(c)
+        v0, v1 = f0[c], f1[c]
+        pos = idx.astype(np.float32)
+        pos[:, ax] += v0 / (v0 - v1)
+        o1, o2 = [d for d in range(3) if d != ax]
+        ok_all = np.ones(len(idx), bool)
+        quad = []
+        for d1, d2 in ((-1, -1), (0, -1), (0, 0), (-1, 0)):
+            ci = idx.copy()
+            ci[:, o1] += d1
+            ci[:, o2] += d2
+            ok = ((ci[:, o1] >= 0) & (ci[:, o1] < cshape[o1]) &
+                  (ci[:, o2] >= 0) & (ci[:, o2] < cshape[o2]) & (ci[:, ax] < cshape[ax]))
+            ok_all &= ok
+            lin = np.ravel_multi_index(np.clip(ci, 0, cshape - 1).T, cshape)
+            pos_all.append(pos[ok])
+            lin_all.append(lin[ok])
+            quad.append(lin)
+        quad = np.stack(quad, 1)[ok_all]
+        flip = (v0 < 0)[ok_all] ^ (ax == 1)
+        quad[~flip] = quad[~flip][:, ::-1]
+        edges.append(quad)
+    pos_all = np.concatenate(pos_all)
+    lin_all = np.concatenate(lin_all)
+    uniq, inv = np.unique(lin_all, return_inverse=True)
+    cnt = np.bincount(inv).astype(np.float32)
+    V = np.stack([np.bincount(inv, weights=pos_all[:, d]) / cnt for d in range(3)], 1)
+    V = (V * h + lo).astype(np.float32)
+    Q = np.searchsorted(uniq, np.concatenate(edges)).astype(np.int32)
+    return V, Q
+
+
+def _obj(name, mesh, mat, col, matrix=None):
+    if not mesh.materials:
+        mesh.materials.append(mat)
+    ob = bpy.data.objects.new(name, mesh)
+    col.objects.link(ob)
+    if matrix is not None:
+        ob.matrix_world = matrix
+    return ob
+
+
+def fib_points(n):
+    i = np.arange(n) + 0.5
+    z = 1 - 2 * i / n
+    r = np.sqrt(1 - z * z)
+    t = np.pi * (3 - np.sqrt(5)) * i
+    return np.stack([r * np.cos(t), r * np.sin(t), z], 1)
+
+
+# ---------------------------------------------------------------------------
+# 본존불 — 몸 (좌대 윗면 z=0, 정면 -Y, 부처의 오른쪽 -X, 단위 m)
+#   비례: 무릎 폭 8.8자·어깨 폭 6.6자·가슴 폭 4.4자 (당척 1:2:3:4 비례), 좌상 높이 3.3 m
+# ---------------------------------------------------------------------------
+BODY_H = 3.3
+CHIN_Z = 2.37
+HEAD_LOCAL = Vector((0.0, 0.07, CHIN_Z + 0.39))     # 머리 중심 (몸 좌표)
+
+
+def sculpt_buddha_body():
+    F = Field((-1.5, -1.46, -0.06), (1.5, 0.85, 2.5), 0.0095)
+    E, C = sd_ellipsoid, sd_capsule
+    # 몸통: 넓고 각진 어깨, 두툼한 가슴, 잘록한 허리
+    F.add(E((0, 0.15, 0.40), (0.76, 0.52, 0.42)))
+    F.add(E((0, 0.10, 0.95), (0.50, 0.37, 0.50)), 0.14)
+    F.add(E((0, 0.10, 1.62), (0.66, 0.39, 0.52)), 0.14)
+    F.add(E((0, 0.30, 1.58), (0.60, 0.28, 0.52)), 0.12)
+    F.add(E((-0.30, -0.17, 1.70), (0.29, 0.13, 0.21)), 0.12)                # 드러난 오른 가슴
+    F.add(E((0.30, -0.15, 1.70), (0.27, 0.11, 0.20)), 0.16)                 # 가사에 덮인 왼 가슴
     for s in (-1, 1):
-        ang = 0.12 if kind in ("disciple", "bodhi", "guanyin", "deva") else 0.55
-        B.sphere(L(s * w * 0.95, 0.03, z0 + h * 0.6, 0.07, 0.06, h * 0.17,
-                   rot=(0, s * ang, 0)), 12, 8)
-    # 손 (합장 혹은 지물)
-    B.sphere(L(0, 0.09, z0 + h * 0.62, 0.07, 0.05, 0.09), 12, 8)
-    # 머리
-    B.sphere(L(0, 0.05, head_z, 0.13, 0.08, 0.15), 16, 10)
-    # 두광
+        F.add(E((s * 0.36, 0.14, 2.09), (0.42, 0.24, 0.15)), 0.10)          # 목에서 어깨로 흐르는 승모근
+    F.add(C((-0.70, 0.14, 1.96), (0.70, 0.14, 1.96), 0.20), 0.12)           # 어깨선
+    for s in (-1, 1):
+        F.add(E((s * 0.80, 0.14, 1.90), (0.23, 0.24, 0.24)), 0.10)          # 삼각근
+    F.add(C((0, 0.12, 2.0), (0, 0.08, 2.42), 0.21, 0.20), 0.10)             # 굵고 짧은 목
+
+    # 다리 (결가부좌: 오른 정강이가 위, 오른발이 왼 허벅지 위)
+    legs = []
+    for s in (-1, 1):
+        legs.append(C((s * 0.40, 0.15, 0.36), (s * 1.02, -0.42, 0.33), 0.35, 0.30))
+    legs.append(C((1.02, -0.42, 0.28), (-0.45, -0.72, 0.25), 0.25, 0.17))   # 왼 정강이(아래)
+    legs.append(C((-1.02, -0.42, 0.38), (0.45, -0.76, 0.56), 0.26, 0.17))   # 오른 정강이(위)
+    for p in legs:
+        F.add(p, 0.06)
+    F.add(E((0, -0.22, 0.24), (0.70, 0.45, 0.20)), 0.10)                    # 무릎 사이
+    for s in (-1, 1):
+        F.add(E((s * 0.99, -0.42, 0.34), (0.32, 0.32, 0.31)), 0.08)         # 둥근 무릎
+    foot = [E((0.66, -0.74, 0.60), (0.30, 0.13, 0.085), (0.1, 0.0, 0.22))]  # 발바닥이 위로
+    F.add(foot[0], 0.05)
+    for i in range(5):                                                       # 발가락
+        F.add(E((0.94 + 0.012 * i, -0.62 - 0.048 * i, 0.62 - 0.004 * i),
+                (0.045 - 0.004 * i, 0.026, 0.03)), 0.012)
+
+    # 오른팔 (맨살) — 항마촉지인: 손가락이 무릎 앞으로 흘러내림
+    r_arm = [C((-0.84, 0.14, 1.88), (-0.99, 0.05, 1.08), 0.20, 0.165),
+             C((-0.99, 0.05, 1.08), (-0.90, -0.66, 0.66), 0.16, 0.105)]
+    r_hand = [E((-0.90, -0.78, 0.50), (0.125, 0.065, 0.17), (-0.45, 0, 0))]
+    for i in range(4):
+        x = -0.985 + 0.057 * i
+        r_hand.append(C((x, -0.84, 0.42), (x + 0.004 * i, -0.88, 0.14 + 0.02 * abs(i - 1.5)),
+                        0.030, 0.024))
+    r_hand.append(C((-0.80, -0.78, 0.52), (-0.745, -0.85, 0.33), 0.034, 0.027))   # 엄지
+    for p in r_arm:
+        F.add(p, 0.07)
+    F.add(r_hand[0], 0.05)
+    for p in r_hand[1:]:
+        F.add(p, 0.014)
+
+    # 왼팔 (가사 소매) — 손바닥을 위로, 손가락은 오른쪽을 향함
+    l_arm = [C((0.84, 0.14, 1.88), (1.00, 0.05, 1.08), 0.23, 0.21),
+             C((1.00, 0.05, 1.08), (0.45, -0.66, 0.80), 0.20, 0.13)]
+    l_hand = [E((0.16, -0.78, 0.785), (0.20, 0.125, 0.06), (0, 0.05, 0.1))]
+    for i in range(4):
+        y = -0.875 + 0.058 * i
+        l_hand.append(C((0.02, y, 0.79), (-0.27 + 0.03 * abs(i - 1.3), y - 0.01, 0.80),
+                        0.030, 0.023))
+    l_hand.append(C((0.20, -0.90, 0.80), (0.00, -0.94, 0.81), 0.033, 0.026))      # 엄지
+    for p in l_arm:
+        F.add(p, 0.07)
+    F.add(l_hand[0], 0.04)
+    for p in l_hand[1:]:
+        F.add(p, 0.014)
+
+    # ---- 가사: 왼어깨에서 오른 허리로 흐르는 사선 (편단우견) ----
+    sl, X, Y, Z = F.region()
+    f = F.f
+    g = (X - 0.42) * 0.667 + (Z - 2.08) * (-0.745)        # 옷깃 선에서 옷 쪽으로의 거리
+    bare = np.minimum(F.dist(r_arm + r_hand + l_hand + foot), 10)
+    not_bare = sstep(0.035, 0.06, bare)
+    cloth = np.maximum(sstep(-0.008, 0.008, g), sstep(1.02, 0.98, Z)) * not_bare
+    cloth = cloth * sstep(2.13, 2.07, Z)                   # 목은 맨살
+    f -= 0.012 * cloth
+    front = sstep(0.35, 0.05, Y)
+    # 옷깃의 도톰한 단
+    f -= 0.007 * np.exp(-((g - 0.03) / 0.025) ** 2) * sstep(0.95, 1.05, Z) * not_bare * sstep(2.1, 2.0, Z)
+    # 가슴·배의 사선 주름 (옷깃과 나란히, 배 쪽으로 처지는 호)
+    sag = g + 0.10 * np.cos(np.clip((X + 0.05) / 0.55, -1.5, 1.5)) - 0.1
+    f -= (0.0075 * pulse(sag, 0.088, 4) * sstep(0.09, 0.16, g) * sstep(1.0, 0.85, g)
+          * sstep(0.74, 0.9, Z) * sstep(0.85, 0.7, X) * front * not_bare)
+    # 왼 소매 주름
+    d_la = F.dist(l_arm)
+    along = (X - 0.84) * 0.2 + (Z - 1.88) * (-0.95) + (Y - 0.14) * (-0.3)
+    f -= 0.005 * pulse(along, 0.13, 2) * sstep(0.07, 0.03, d_la) * sstep(0.60, 0.72, X) * not_bare
+    # 다리를 감싼 옷주름: 정강이를 따라 흐르는 선 + 무릎에서 퍼지는 선
+    legq = Z + 0.16 * np.abs(X) + 0.25 * np.clip(Y + 0.4, -0.5, 0.5)
+    f -= (0.005 * pulse(legq, 0.095, 4) * sstep(0.72, 0.60, Z) * sstep(0.02, 0.06, Z)
+          * sstep(-0.1, -0.3, Y) * not_bare)
+    # 배 아래 띠 매듭과 목의 삼도
+    # 젖꼭지 (맨살인 오른 가슴)
+    F.add(E((-0.31, -0.335, 1.68), (0.017, 0.012, 0.017)), 0.008)
+
+    # 좌대 위에 펼쳐진 부채꼴 옷자락
+    for i in range(-4, 5):
+        a = i * 0.21
+        F.add(E((0.50 * math.sin(a), -0.74 - 0.40 * math.cos(a), 0.02),
+                (0.062, 0.21, 0.045), (0, 0, -a)), 0.006)
+    # 좌대 윗면 아래는 잘라냄
+    F.f = np.maximum(F.f, -(Z + 0.045))
+    return F
+
+
+def face_relief(x, z):
+    """얼굴 정면의 미세 굴곡 (m, + = 튀어나옴). 머리 중심 기준:
+    머리선 +0.20 / 눈썹 +0.08 / 눈 -0.03 / 코끝 -0.15 / 입 -0.265 / 턱 -0.37"""
+    ax = np.abs(x)
+    d = np.zeros(np.broadcast(x, z).shape, np.float32)
+    ex = ax - 0.128
+    eyew = np.exp(-(ex / 0.082) ** 6)
+    # 눈썹: 코뿌리에서 솟아 관자놀이로 흘러내리는 날카로운 선 — 선 아래(눈두덩)가 한 단 낮다
+    zb = 0.088 - 1.7 * (ax - 0.14) ** 2 - 0.25 * np.clip(0.05 - ax, 0, 1)
+    win = sstep(0.012, 0.035, ax) * sstep(0.30, 0.25, ax)
+    below = sstep(zb + 0.003, zb - 0.007, z) * sstep(zb - 0.075, zb - 0.03, z)
+    d -= 0.013 * below * win
+    d += 0.004 * np.exp(-((z - zb - 0.006) / 0.008) ** 2) * win
+    d -= 0.014 * gauss(ax, z, 0.125, 0.0, 0.085, 0.045)                # 눈확
+    # 눈: 길고 가늘게 내리뜬 눈, 눈꼬리는 살짝 위로
+    slit = -0.030 + 0.10 * ex + 0.5 * ex * ex
+    d += 0.017 * eyew * np.exp(-((z - slit - 0.022) / 0.019) ** 2)     # 윗눈꺼풀
+    d += 0.009 * eyew * np.exp(-((z - slit + 0.017) / 0.012) ** 2)     # 아랫눈꺼풀
+    d -= 0.012 * eyew * np.exp(-((z - slit) / 0.0048) ** 2)            # 눈매 선
+    d -= 0.006 * eyew * np.exp(-((z - slit - 0.045) / 0.006) ** 2)     # 쌍꺼풀 선
+    # 코 주변
+    d -= 0.012 * gauss(ax, z, 0.028, -0.178, 0.012, 0.008)             # 콧구멍
+    d -= 0.004 * gauss(ax, z, 0.085, -0.175, 0.014, 0.045)             # 콧방울 옆
+    d -= 0.005 * gauss(x, z, 0, -0.205, 0.010, 0.022)                  # 인중
+    # 입: 작고 도톰, 입꼬리가 살짝 올라감
+    ml = -0.268 + 1.6 * x * x
+    mw = np.exp(-(x / 0.072) ** 4)
+    d -= 0.007 * mw * np.exp(-((z - ml) / 0.004) ** 2)
+    d -= 0.006 * mw * np.exp(-((z - (ml + 0.03 - 4.0 * (ax - 0.02) ** 2)) / 0.004) ** 2) * sstep(0.07, 0.05, ax)
+    d -= 0.009 * gauss(ax, z, 0.08, -0.262, 0.012, 0.012)
+    d -= 0.010 * gauss(x, z, 0, -0.318, 0.05, 0.012)                   # 아랫입술 밑
+    d += 0.010 * gauss(ax, z, 0.17, -0.16, 0.08, 0.09)                 # 통통한 뺨
+    return d
+
+
+def sculpt_buddha_head():
+    """머리 (머리 중심 = 턱 위 0.39 m 가 원점)."""
+    F = Field((-0.46, -0.46, -0.62), (0.46, 0.44, 0.56), 0.0036)
+    E, C = sd_ellipsoid, sd_capsule
+    skull_r = np.array((0.31, 0.34, 0.38))
+    skull_c = np.array((0, 0.02, 0.03))
+    F.add(E(skull_c, skull_r))
+    F.add(E((0, -0.03, -0.17), (0.255, 0.30, 0.24)), 0.10)             # 넓고 둥근 턱
+    for s in (-1, 1):
+        F.add(E((s * 0.13, -0.19, -0.13), (0.115, 0.095, 0.13)), 0.09) # 뺨
+    F.add(E((0, -0.20, -0.33), (0.105, 0.085, 0.075)), 0.07)           # 턱끝
+    F.add(C((0, 0.07, -0.25), (0, 0.05, -0.60), 0.215), 0.07)          # 목
+    # 코
+    F.add(C((0, -0.305, 0.045), (0, -0.350, -0.125), 0.022, 0.032), 0.03)
+    F.add(E((0, -0.360, -0.145), (0.032, 0.036, 0.030)), 0.02)
+    for s in (-1, 1):
+        F.add(E((s * 0.044, -0.322, -0.158), (0.028, 0.032, 0.026)), 0.015)
+    # 입술
+    F.add(E((0, -0.296, -0.252), (0.066, 0.030, 0.018)), 0.02)
+    for s in (-1, 1):
+        F.add(E((s * 0.022, -0.303, -0.250), (0.026, 0.028, 0.017)), 0.012)
+    F.add(E((0, -0.294, -0.284), (0.052, 0.032, 0.020)), 0.02)
+    # 얼굴 굴곡
+    sl, X, Y, Z = F.region()
+    w = sstep(0.10, 0.22, -Y)
+    F.f -= face_relief(X, Z) * w
+    # 목의 삼도(三道)
+    neck = sstep(0.15, 0.0, Y) * sstep(-0.40, -0.43, Z)
+    for zc in (-0.47, -0.54):
+        F.f += 0.006 * np.exp(-((Z - zc) / 0.011) ** 2) * neck
+    # 귀: 턱선까지 길게 늘어진 귓불
+    for s in (-1, 1):
+        F.add(E((s * 0.300, 0.05, -0.08), (0.036, 0.085, 0.19), (0.1, 0, s * 0.08)), 0.03)
+        F.add(E((s * 0.292, 0.03, -0.27), (0.034, 0.06, 0.09)), 0.03)
+        F.cut(E((s * 0.337, 0.03, -0.03), (0.022, 0.045, 0.11)), 0.02)
+        F.cut(E((s * 0.326, 0.02, -0.27), (0.012, 0.022, 0.05)), 0.012)
+    # 백호
+    F.add(E((0, -0.312, 0.138), (0.022, 0.014, 0.022)), 0.006)
+    # 낮고 넓은 육계
+    ush_c, ush_r = np.array((0, 0.05, 0.34)), np.array((0.20, 0.21, 0.15))
+    F.add(E(ush_c, ush_r), 0.05)
+
+    # 머리카락 영역: 이마 위는 곧은 머리선, 관자놀이에서 귀 앞으로 내려감
+    def hair_line(x, y):
+        t = sstep(-0.15, 0.20, y)
+        zl_front = 0.205 - 0.75 * np.clip(np.abs(x) - 0.19, 0, 1)
+        return zl_front * (1 - t) + (-0.24) * t
+    hair = sstep(-0.006, 0.006, Z - hair_line(X, Y))
+    F.f -= 0.012 * hair * sstep(0.05, 0.0, F.f)                        # 머리카락 두께
+    # 나발: 소라 모양으로 말린 머리카락
+    P = fib_points(900)
+    for d in P:
+        p = skull_c + d * (skull_r + 0.012)
+        if p[2] < hair_line(p[0], p[1]) + 0.018:
+            continue
+        if np.linalg.norm((p - ush_c) / ush_r) < 0.97:
+            continue
+        F.add(E(p, (0.027, 0.027, 0.024)), 0.004)
+    for d in fib_points(300):
+        if d[2] < -0.15:
+            continue
+        p = ush_c + d * (ush_r + 0.012)
+        if np.linalg.norm((p - skull_c) / (skull_r + 0.01)) < 1.0:
+            continue
+        F.add(E(p, (0.027, 0.027, 0.024)), 0.004)
+    return F
+
+
+def build_buddha(M):
+    col = get_collection("본존불_Buddha")
+    ped = Builder("연화대좌", M["granite"], col)
+    by = BUDDHA_Y
+    oct_rot = (0, 0, math.pi / 8)
+    # --- 대좌 (모델링 기준 높이 1.6 → 실측 1.34 m 로 맞춤) ---
+    ped.cyl(TRS((0, by, 0.125), oct_rot), 1.5, 1.5, 0.25, 8)                 # 지대석
+    ped.cyl(TRS((0, by, 0.425), oct_rot), 1.4, 1.05, 0.35, 8)                # 하대(복련)
+    for j in range(16):
+        t = j / 16 * math.tau
+        ped.sphere(TRS((1.22 * math.cos(t), by + 1.22 * math.sin(t), 0.45),
+                       (0, -0.6, t), (0.12, 0.27, 0.07)), 14, 8)
+    ped.cyl(TRS((0, by, 0.875), oct_rot), SHAFT_R, SHAFT_R, 0.55, 8)         # 중대석
+    for j in range(8):
+        t = j / 8 * math.tau
+        ped.cyl(TRS((SHAFT_R * math.cos(t), by + SHAFT_R * math.sin(t), 0.875)), 0.08, 0.08, 0.55, 12)
+    ped.cyl(TRS((0, by, 1.325), oct_rot), 0.9, 1.45, 0.35, 8)                # 상대(앙련)
+    for j in range(16):
+        t = (j + 0.5) / 16 * math.tau
+        ped.sphere(TRS((1.2 * math.cos(t), by + 1.2 * math.sin(t), 1.36),
+                       (0, 0.7, t), (0.12, 0.28, 0.08)), 14, 8)
+    ped.cyl(TRS((0, by, 1.55)), 1.5, 1.5, 0.1, 64)                           # 둥근 좌대 윗돌
+    ped_obj = ped.finish(smooth=False)
+    ped_obj.matrix_world = Matrix.Diagonal((1, 1, PED_H / 1.6, 1))
+
+    # --- 몸과 머리 ---
+    origin = Vector((0, by + 0.22, PED_H))          # 좌상이 좌대 중앙에 오도록
+    T = Matrix.Translation(origin)
+    body = _obj("본존불", sculpt_buddha_body().to_mesh("본존불"), M["buddha"], col, T)
+    # 머리는 몸의 중심축에서 왼쪽으로 4.2° 돌아가 있다 [실측]
+    Th = T @ Matrix.Translation(HEAD_LOCAL) @ Matrix.Rotation(HEAD_TWIST, 4, 'Z')
+    head = _obj("본존_머리", sculpt_buddha_head().to_mesh("본존_머리"), M["buddha"], col, Th)
+    for ob in (body, head):
+        sm = ob.modifiers.new("Smooth", 'SMOOTH')
+        sm.factor, sm.iterations = 0.5, 2
+
+    # 광배 중심 높이: 전실 입구(눈높이 1.6 m)에서 백호와 광배 중심이 겹치도록
+    global HALO_Z, HEAD_C
+    HEAD_C = Th @ Vector((0, 0, 0))
+    urna = Th @ Vector((0, -0.325, 0.138))
+    eye = Vector((0, ANT_Y1, 1.6))
+    t = (R - eye.y) / (urna.y - eye.y)
+    HALO_Z = eye.z + (urna.z - eye.z) * t
+    print(f"[석굴암] 백호 높이 {urna.z:.2f} m → 광배 중심 {HALO_Z:.2f} m")
+
+
+# ---------------------------------------------------------------------------
+# 부조상 — 입체로 조각한 뒤 깊이를 눌러 판석 위의 돋을새김으로 만든다
+# ---------------------------------------------------------------------------
+_FIG_CACHE = {}
+RELIEF_DEPTH = {"seated": 0.75}       # 감실 상은 환조에 가깝다
+
+
+def sculpt_figure(kind, variant=0):
+    """높이 약 2.2 m 의 입상 (발밑 z=0, 정면 -Y)."""
+    E, C = sd_ellipsoid, sd_capsule
+    if kind == "seated":
+        F = Field((-0.5, -0.4, -0.02), (0.5, 0.4, 1.15), 0.009)
+        F.add(E((0, -0.04, 0.13), (0.40, 0.27, 0.13)))                       # 가부좌
+        F.add(E((0, 0.03, 0.45), (0.21, 0.15, 0.30)), 0.08)
+        F.add(C((-0.2, 0.03, 0.66), (0.2, 0.03, 0.66), 0.075), 0.05)
+        for s in (-1, 1):
+            F.add(C((s * 0.23, 0.03, 0.64), (s * 0.27, -0.04, 0.38), 0.07, 0.06), 0.04)
+            F.add(C((s * 0.27, -0.04, 0.38), (s * (0.05 + 0.1 * (variant % 2)), -0.2, 0.28 + 0.25 * (s > 0) * (variant % 2)),
+                    0.06, 0.045), 0.03)
+        F.add(C((0, 0.03, 0.70), (0, 0.02, 0.82), 0.06), 0.03)
+        F.add(E((0, 0.0, 0.90), (0.105, 0.115, 0.125)), 0.03)
+        F.add(E((0, 0.02, 1.03), (0.06, 0.06, 0.07)), 0.03)                  # 보관/상투
+        F.add(sd_torus((0, 0.12, 0.90), 0.21, 0.014))
+        return F
+
+    H = 2.2
+    F = Field((-0.62, -0.45, -0.02), (0.62, 0.40, H + 0.36), 0.0085)
+    armored = kind in ("king", "guardian")
+    bare = kind == "vajra"
+    sway = {0: 0.0, 1: 0.03, 2: -0.03, 3: 0.015}[variant % 4] if not armored else 0.0
+    sh_w = 0.25 if not (armored or bare) else 0.30
+    head_c = np.array((sway * 0.5, -0.01, H - 0.135))
+
+    # 머리·목·어깨·몸통
+    F.add(E(head_c, (0.098, 0.108, 0.128)))
+    F.add(E(head_c + (0, -0.02, -0.06), (0.085, 0.095, 0.09)), 0.03)
+    F.add(E(head_c + (0, -0.10, -0.015), (0.016, 0.02, 0.035)), 0.012)       # 코
+    for s in (-1, 1):
+        F.add(E(head_c + (s * 0.1, 0.01, -0.02), (0.018, 0.03, 0.05)), 0.01)  # 귀
+    F.add(C((sway, 0, H - 0.42), head_c + (0, 0, -0.1), 0.055), 0.03)
+    F.add(C((-sh_w + sway, 0, H - 0.47), (sh_w + sway, 0, H - 0.47), 0.085), 0.05)
+    F.add(E((sway, 0, 1.47), (0.23 if not armored else 0.29, 0.15, 0.34)), 0.08)
+
+    if armored or bare:
+        # 갑옷/근육질 몸: 벌려 선 두 다리
+        F.add(E((0, 0, 1.08), (0.27, 0.16, 0.20)), 0.06)
+        for s in (-1, 1):
+            F.add(C((s * 0.12, 0, 1.0), (s * 0.20, -0.02, 0.55), 0.12, 0.085), 0.05)
+            F.add(C((s * 0.20, -0.02, 0.55), (s * 0.22, 0.0, 0.2), 0.085, 0.065), 0.04)
+            F.add(E((s * 0.24, -0.07, 0.15), (0.075, 0.14, 0.055), (0, 0, s * 0.35)), 0.03)
+        if armored:
+            F.add(E((0, -0.02, 0.98), (0.33, 0.17, 0.17)), 0.04)             # 갑옷 치마
+            F.add(E((0, -0.03, 1.22), (0.30, 0.17, 0.05)), 0.02)             # 허리띠
+            for s in (-1, 1):
+                F.add(E((s * 0.33, 0, H - 0.5), (0.11, 0.11, 0.09)), 0.03)   # 견갑
+            F.add(E(head_c + (0, 0.01, 0.07), (0.115, 0.12, 0.10)), 0.02)    # 투구
+            F.add(E(head_c + (0, 0.0, 0.19), (0.035, 0.035, 0.06)), 0.02)
+        else:
+            F.add(E((0, -0.01, 0.95), (0.30, 0.15, 0.22)), 0.04)             # 짧은 치마
+            for s in (-1, 1):
+                F.add(E((s * 0.12, -0.11, 1.62), (0.12, 0.06, 0.09)), 0.04)  # 가슴 근육
+            F.add(E(head_c + (0, 0.02, 0.15), (0.05, 0.05, 0.06)), 0.02)     # 상투
+    else:
+        # 가사 자락: 아래로 살짝 퍼지는 긴 옷
+        F.add(C((sway, 0, 1.25), (0, 0, 0.30), 0.22, 0.27, yscale=0.58), 0.08)
+        F.add(E((0, 0, 0.27), (0.31, 0.17, 0.07)), 0.03)                     # 옷단
+        for s in (-1, 1):
+            F.add(E((s * 0.11, -0.10, 0.11), (0.06, 0.13, 0.05), (0, 0, s * 0.3)), 0.02)   # 발
+
+    # 팔
+    def arm(s, hand, r=0.062):
+        sh = np.array((s * sh_w + sway, 0, H - 0.48))
+        el = np.array((s * (sh_w + 0.07) + sway, -0.01, H - 0.85))
+        F.add(C(sh, el, r + 0.012, r), 0.04)
+        F.add(C(el, hand, r, r * 0.75), 0.035)
+        F.add(E(hand, (0.05, 0.045, 0.06)), 0.02)
+        if not (armored or bare):                                            # 늘어진 소매
+            F.add(C(el + (0, 0.01, 0.02), el + (-s * 0.03, 0.01, -0.42), 0.085, 0.05, yscale=0.6), 0.04)
+    v = variant % 4
+    if kind == "vajra":
+        arm(-1, np.array((-0.42, -0.06, H - 0.30)), 0.075)                   # 치켜든 주먹
+        arm(1, np.array((0.40, -0.06, 1.12)), 0.075)
+        F.add(E((-0.42, -0.06, H - 0.24), (0.075, 0.07, 0.075)), 0.02)
+        F.add(E((0.40, -0.06, 1.06), (0.075, 0.07, 0.075)), 0.02)
+        for i in range(9):                                                   # 머리 위로 휘날리는 천의
+            a0, a1 = math.pi * i / 9, math.pi * (i + 1) / 9
+            F.add(C((0.42 * math.cos(a0), 0.05, H - 0.2 + 0.42 * math.sin(a0)),
+                    (0.42 * math.cos(a1), 0.05, H - 0.2 + 0.42 * math.sin(a1)), 0.035, yscale=0.5), 0.02)
+    elif kind == "king":
+        arm(-1, np.array((-0.22, -0.13, 1.30)))
+        arm(1, np.array((0.30, -0.12, 1.55)))
+        F.add(C((0.30, -0.14, 1.62), (0.36 - 0.5 * (variant % 2), -0.14, 0.42), 0.028), 0.01)  # 칼
+        F.add(E((0, -0.02, 0.07), (0.50, 0.20, 0.11)), 0.03)                 # 밟힌 악귀
+        F.add(E((0.38, -0.05, 0.14), (0.11, 0.11, 0.10)), 0.03)
+    elif kind == "guardian":
+        arm(-1, np.array((-0.10, -0.15, 1.52)))
+        arm(1, np.array((0.12, -0.15, 1.42 + 0.1 * (v % 2))))
+        if v % 2:
+            F.add(C((0.14, -0.16, 1.9), (0.2, -0.16, 0.35), 0.022), 0.01)    # 창
+    elif v == 1:      # 한 손을 턱 가까이 든 제자
+        arm(-1, np.array((-0.12, -0.14, 1.36)))
+        arm(1, np.array((0.07, -0.13, 1.83)))
+    elif v == 2:      # 발우를 든 제자
+        arm(-1, np.array((-0.08, -0.15, 1.50)))
+        arm(1, np.array((0.20, -0.10, 1.20)))
+        F.add(E((-0.02, -0.17, 1.55), (0.085, 0.07, 0.06)), 0.015)
+    else:             # 두 손을 가슴 앞에 모음
+        arm(-1, np.array((-0.05, -0.15, 1.52)))
+        arm(1, np.array((0.05, -0.15, 1.52)))
+        if v == 3:
+            F.add(C((0.0, -0.16, 1.6), (0.0, -0.16, 1.86), 0.025), 0.01)     # 향로/연꽃 줄기
+
+    if kind in ("bodhi", "deva", "guanyin"):
+        F.add(E(head_c + (0, 0.01, 0.14), (0.075, 0.08, 0.09)), 0.03)        # 보관
+        F.add(E(head_c + (0, 0.0, 0.25), (0.035, 0.04, 0.06)), 0.02)
+        for s in (-1, 1):                                                    # 흘러내린 천의
+            F.add(C((s * 0.30, 0.02, H - 0.55), (s * 0.36, 0.02, 0.45), 0.04, 0.03, yscale=0.5), 0.03)
+        F.add(C((-0.2, -0.13, 1.25), (0.2, -0.13, 1.05), 0.022, yscale=0.6), 0.015)   # 영락
+        if kind == "guanyin":                                                # 십일면
+            for i in range(9):
+                a = math.pi * (i + 0.5) / 9
+                F.add(E(head_c + (0.11 * math.cos(a), 0.0, 0.12 + 0.09 * math.sin(a)),
+                        (0.032, 0.035, 0.036)), 0.008)
+            F.add(E(head_c + (0, 0.0, 0.33), (0.035, 0.035, 0.04)), 0.008)
+            F.add(E((0.26, -0.12, 1.12), (0.045, 0.045, 0.085)), 0.015)      # 정병
+
+    # 옷주름
+    sl, X, Y, Z = F.region()
+    near = sstep(0.03, 0.0, F.f)
+    if not (armored or bare):
+        F.f -= 0.0075 * pulse(X + 0.10 * np.sin(2.6 * Z + variant), 0.062, 3) * sstep(1.2, 1.0, Z) * sstep(0.3, 0.4, Z) * near
+        F.f -= 0.006 * pulse(Z + 0.55 * X * (1 if v % 2 else -1), 0.075, 3) * sstep(1.25, 1.35, Z) * sstep(1.72, 1.6, Z) * near
+    else:
+        F.f -= 0.006 * pulse(X, 0.075, 3) * sstep(1.08, 1.0, Z) * sstep(0.82, 0.9, Z) * near
+        if armored:
+            F.f -= 0.005 * pulse(Z, 0.06, 3) * sstep(1.25, 1.32, Z) * sstep(1.75, 1.68, Z) * near
+    # 연잎 받침과 두광(가는 고리)
+    if kind != "king":
+        F.add(E((0, -0.02, 0.03), (0.36, 0.20, 0.05)), 0.02)
+        for i in range(-3, 4):
+            F.add(E((i * 0.10, -0.05, 0.035), (0.055, 0.17, 0.045)), 0.012)
     if kind != "vajra":
-        B.cyl(F @ TRS((0, 0.0, head_z), (math.pi / 2, 0, 0)), 0.27, 0.27, 0.03, 32)
-    # 종류별 특징
-    if kind == "guanyin":   # 십일면 보관
-        for i in range(10):
-            a = i / 10 * math.tau
-            B.sphere(L(0.11 * math.cos(a), 0.05, head_z + 0.17 + 0.05 * math.sin(a) + 0.05,
-                       0.035, 0.035, 0.035), 8, 6)
-        B.sphere(L(0, 0.06, head_z + 0.3, 0.045, 0.045, 0.045), 8, 6)
-        B.limb(F @ Vector((0.22, 0.08, z0 + 1.2)), F @ Vector((0.18, 0.1, z0 + 0.4)),
-               0.025, 0.025, 8)  # 정병/영락
-    elif kind in ("deva", "bodhi"):
-        B.cyl(F @ TRS((0, 0.05, head_z + 0.18)), 0.07, 0.04, 0.12, 12)  # 보관
-    elif kind == "king":   # 사천왕: 칼 / 창
-        B.limb(F @ Vector((0.3, 0.1, z0 + 0.3)), F @ Vector((0.4, 0.1, z0 + 1.8)),
-               0.025, 0.02, 8)
-        B.sphere(L(0, 0.1, z0 + 0.04, 0.3, 0.08, 0.1), 12, 8)  # 밟고 있는 악귀
-    elif kind == "vajra":  # 금강역사: 근육질, 주먹
-        B.sphere(L(0, 0.08, z0 + h * 0.68, w * 0.8, 0.1, 0.25), 16, 10)
-        B.sphere(L(-0.5, 0.1, z0 + h * 0.8, 0.12, 0.1, 0.12), 12, 8)
-        B.sphere(L(0.42, 0.1, z0 + h * 0.4, 0.12, 0.1, 0.12), 12, 8)
-        B.sphere(L(0, 0.03, z0 + h + 0.05, 0.5, 0.03, 0.06), 16, 8)  # 천의
-    elif kind == "guardian":  # 팔부신중: 투구
-        B.sphere(L(0, 0.05, head_z + 0.1, 0.15, 0.08, 0.1), 12, 8)
+        F.add(sd_torus(head_c + (0, 0.02, 0.0), 0.215, 0.013))
+    return F
+
+
+def figure_mesh(kind, variant=0):
+    key = (kind, variant)
+    if key not in _FIG_CACHE:
+        _FIG_CACHE[key] = sculpt_figure(kind, variant).to_mesh(f"부조_{kind}_{variant}")
+    return _FIG_CACHE[key]
+
+
+def place_figure(col, mat, F, kind, z0, h, variant=0, mirror=False, x=0.0, y=0.0):
+    """F: 벽 국소좌표(y>0 = 방 안쪽). 높이 h 로 맞추고 깊이를 눌러 돋을새김으로 붙인다."""
+    me = figure_mesh(kind, variant)
+    base_h = 1.02 if kind == "seated" else 2.2
+    s = h / base_h
+    depth = RELIEF_DEPTH.get(kind, 0.33)
+    # 조각의 정면(-Y)이 방 안쪽(+Y)을 보도록 180° 돌림
+    Mloc = (Matrix.Translation((x, y, z0))
+            @ Matrix.Diagonal((-s if not mirror else s, -s * depth, s, 1)))
+    if mirror:   # 좌우 반전 시 면 방향이 뒤집히지 않도록 별도 메시를 반전
+        key = (kind, variant, "m")
+        if key not in _FIG_CACHE:
+            m2 = me.copy()
+            m2.flip_normals()
+            _FIG_CACHE[key] = m2
+        me = _FIG_CACHE[key]
+    else:
+        pass
+    ob = _obj(f"부조_{kind}", me, mat, col, F @ Mloc)
+    return ob
 
 
 # ---------------------------------------------------------------------------
@@ -306,8 +902,9 @@ def build_rotunda(M):
         a = a0 + (i + 0.5) * step
         F = wall_frame(a)
         walls.box(F @ TRS((0, -PANEL_T / 2, BASE_H + PANEL_H / 2), scale=(pw * 0.995, PANEL_T, PANEL_H)))
-        relief_figure(relief, F, kinds[i], z0=BASE_H + 0.06,
-                      h=2.18 if kinds[i] == "guanyin" else 2.25)
+        vi = min(i, n - 1 - i)                       # 좌우 대칭 위치는 같은 조각을 거울상으로
+        place_figure(col, M["relief"], F, kinds[i], BASE_H + 0.05,
+                     2.18 if kinds[i] == "guanyin" else 2.25, variant=vi % 4, mirror=i > n // 2)
 
     # 이맛돌 (판석 위 띠, 입구 쪽은 첨차석으로 이어짐)
     seg_n = 96
@@ -337,17 +934,15 @@ def build_rotunda(M):
                               scale=(NICHE_POST, depth + 0.05, zt - zb - 0.24)))
         # 덮개돌: 폭 5¼ TR, 앞면에 아치 양각
         walls.box(F @ TRS((0, -depth / 2, zt - 0.14), scale=(5.25 * TR, depth + 0.05, 0.28)))
-        walls.cyl(F @ TRS((0, -depth * 0.5, zt - 0.3), (math.pi / 2, 0, 0)), NICHE_W / 2, NICHE_W / 2,
-                  depth, 32)
+        for sd in (-1, 1):                       # 감실 윗모서리를 둥글린 홍예 모양
+            walls.box(F @ TRS((sd * (NICHE_W / 2 - 0.02), -depth / 2, zt - 0.3), (0, math.pi / 4, 0),
+                              (0.22, depth, 0.22)))
         relief.box(F @ TRS((0, 0.02, zt - 0.14), scale=(NICHE_W * 0.9, 0.03, 0.05)))
         # 감실 좌상 (10개 중 8개만 남아 있음 — 입구 쪽 두 감실은 비움[추정 위치])
         if idx % 5 == 4:
             continue
         fz = zb + 0.02
-        relief.sphere(F @ TRS((0, -0.3, fz + 0.12), scale=(0.34, 0.2, 0.12)), 16, 8)
-        relief.sphere(F @ TRS((0, -0.34, fz + 0.45), scale=(0.2, 0.15, 0.26)), 16, 10)
-        relief.sphere(F @ TRS((0, -0.32, fz + 0.82), scale=(0.11, 0.11, 0.13)), 14, 8)
-        relief.cyl(F @ TRS((0, -0.5, fz + 0.72), (math.pi / 2, 0, 0)), 0.3, 0.3, 0.03, 32)
+        place_figure(col, M["relief"], F, "seated", fz, 1.0, variant=idx % 2, mirror=idx >= 5, y=-0.3)
 
     # 감실 사이를 채우는 상부 벽 (광배 자리와 입구 위 포함)
     for k in range(seg_n):
@@ -363,22 +958,25 @@ def build_rotunda(M):
         w = 2 * R * math.sin(math.pi / seg_n) * 1.06
         walls.box(wall_frame(a) @ TRS((0, -0.05, WALL_H + 0.08), scale=(w, 0.4, 0.16)))
 
-    # 뒷벽 연화 광배 — 중심 높이는 입구에서 본 백호와 겹치도록 계산
+    # 뒷벽 연화 광배 — 민무늬 원판 둘레를 연꽃잎이 두른다 (중심 높이는 백호와 겹치도록 계산)
     F = wall_frame(math.pi / 2)
-    hz, hr_ = HALO_Z, 1.05      # 반경은 [추정]
-    relief.cyl(F @ TRS((0, 0.03, hz), (math.pi / 2, 0, 0)), hr_, hr_, 0.08, 72)
-    relief.cyl(F @ TRS((0, 0.08, hz), (math.pi / 2, 0, 0)), 0.33, 0.33, 0.06, 40)
-    relief.cyl(F @ TRS((0, 0.1, hz), (math.pi / 2, 0, 0)), 0.18, 0.18, 0.04, 32)
-    for k, (rr, cnt, sz) in enumerate(((0.5, 12, 0.15), (0.8, 24, 0.11))):
-        for j in range(cnt):
-            t = j / cnt * math.tau + k * 0.13
-            relief.sphere(F @ TRS((rr * math.cos(t), 0.09, hz + rr * math.sin(t)),
-                                  (0, -t, 0), (sz, 0.045, sz * 0.45)), 12, 6)
-    # 광배 테두리 구슬띠
-    for j in range(48):
-        t = j / 48 * math.tau
-        relief.sphere(F @ TRS(((hr_ - 0.06) * math.cos(t), 0.08, hz + (hr_ - 0.06) * math.sin(t)),
-                              scale=(0.035,) * 3), 8, 6)
+    hz, hr_ = HALO_Z, 1.12      # 반경은 [추정]
+    disc = lambda r, y, t: relief.cyl(F @ TRS((0, y, hz), (math.pi / 2, 0, 0)), r, r, t, 96)
+    F = F @ Matrix.Translation((0, 0.16, 0))  # 돔 첫 단에 가리지 않게 앞으로 내어 붙임
+    disc(hr_, -0.06, 0.22)                    # 바탕(광배석)
+    disc(hr_ * 0.70, 0.045, 0.03)             # 안쪽 민무늬 원판
+    npet = 32
+    for j in range(npet):
+        t = (j + 0.5) / npet * math.tau
+        rr = hr_ * 0.845
+        for sz, yy, th in ((1.0, 0.05, 0.020), (0.66, 0.062, 0.016)):   # 겹으로 새긴 꽃잎
+            relief.sphere(F @ TRS((rr * math.cos(t), yy, hz + rr * math.sin(t)),
+                                  (0, -t, 0), (hr_ * 0.135 * sz, th, hr_ * 0.088 * sz)), 16, 8)
+    for rr_, tk in ((hr_ * 0.705, 0.012), (hr_ * 0.99, 0.014)):         # 테두리 선
+        for j in range(120):
+            t = j / 120 * math.tau
+            relief.sphere(F @ TRS((rr_ * math.cos(t), 0.052, hz + rr_ * math.sin(t)),
+                                  scale=(0.035, tk, 0.035)), 6, 4)
 
     # 벽 뒤 뒤채움 석재 — 이음매 틈으로 바깥이 보이지 않게
     back = Builder("주실_뒤채움", M["granite"], col)
@@ -448,200 +1046,6 @@ def build_dome(M):
 
 
 # ---------------------------------------------------------------------------
-# 본존불
-# ---------------------------------------------------------------------------
-def _g(x, z, cx, cz, sx, sz):
-    return math.exp(-((x - cx) / sx) ** 2 - ((z - cz) / sz) ** 2)
-
-
-def _smooth(a, b, t):
-    t = min(1.0, max(0.0, (t - a) / (b - a)))
-    return t * t * (3 - 2 * t)
-
-
-def face_relief(x, z):
-    """얼굴 정면 변위(m, +면 앞으로 튀어나옴). x: 좌우, z: 머리 중심 기준 높이.
-    비례: 눈썹 +0.11 / 눈 +0.035 / 코끝 -0.045 / 입 -0.14 / 턱 -0.27"""
-    ax = abs(x)
-    d = 0.0
-    # 넓고 둥근 이마, 통통한 뺨, 둥근 턱
-    d += 0.012 * _g(x, z, 0, 0.17, 0.2, 0.08)
-    d += 0.024 * _g(ax, z, 0.19, -0.08, 0.085, 0.1)
-    d += 0.03 * _g(x, z, 0, -0.265, 0.075, 0.045)
-    d -= 0.04 * _smooth(-0.29, -0.345, z)                      # 턱 밑 → 목으로 들어감
-    d -= 0.022 * _g(ax, z, 0.29, -0.24, 0.07, 0.1)           # 갸름한 턱선
-    d -= 0.012 * _g(ax, z, 0.25, 0.06, 0.05, 0.06)           # 관자놀이
-    # 초승달 눈썹 능선 (바깥쪽으로 처지는 활 모양)
-    arc = 0.112 - 0.9 * (ax - 0.13) ** 2
-    d += 0.034 * math.exp(-((z - arc) / 0.02) ** 2) * _smooth(0.015, 0.05, ax) * (1 - _smooth(0.24, 0.3, ax))
-    # 눈두덩 아래 오목한 눈확
-    d -= 0.04 * _g(ax, z, 0.135, 0.06, 0.08, 0.035)
-    # 반쯤 감은 눈: 볼록한 윗눈꺼풀 + 아래로 향한 가는 눈매 선 (눈꼬리 살짝 올라감)
-    ex = ax - 0.135
-    eye_w = math.exp(-(ex / 0.075) ** 6)
-    slit = 0.034 + 0.12 * ex + 0.9 * ex * ex
-    d += 0.042 * eye_w * math.exp(-((z - (slit + 0.018)) / 0.02) ** 2)   # 윗눈꺼풀
-    d += 0.014 * eye_w * math.exp(-((z - (slit - 0.016)) / 0.014) ** 2)  # 아랫눈꺼풀
-    d -= 0.024 * eye_w * math.exp(-((z - slit) / 0.006) ** 2)           # 눈매 선
-    # 곧고 높은 콧대 (아래로 갈수록 넓고 높아짐)
-    t = _smooth(0.13, -0.04, z)
-    sx = 0.022 + 0.022 * t
-    d += (0.02 + 0.07 * t) * math.exp(-(x / sx) ** 2) * _smooth(-0.075, -0.035, z) * (1 - _smooth(0.1, 0.15, z))
-    d += 0.035 * _g(x, z, 0, -0.045, 0.03, 0.026)            # 코끝
-    d += 0.045 * _g(ax, z, 0.04, -0.058, 0.02, 0.018)        # 콧방울
-    d -= 0.008 * _g(ax, z, 0.022, -0.072, 0.009, 0.006)      # 콧구멍
-    d -= 0.014 * _g(ax, z, 0.07, -0.075, 0.01, 0.035)        # 콧방울 옆 주름
-    # 인중
-    d -= 0.006 * _g(x, z, 0, -0.1, 0.009, 0.018)
-    d += 0.004 * _g(ax, z, 0.014, -0.1, 0.005, 0.018)
-    # 입술: 작고 도톰, 입꼬리가 살짝 올라간 미소
-    mouth = -0.14 + 2.2 * x * x
-    mw = math.exp(-(x / 0.068) ** 4)
-    d += 0.034 * mw * math.exp(-((z - (mouth + 0.014)) / 0.013) ** 2) * (1 + 0.3 * _g(ax, 0, 0.022, 0, 0.012, 1))
-    d += 0.04 * mw * math.exp(-((z - (mouth - 0.018)) / 0.015) ** 2)
-    d -= 0.022 * mw * math.exp(-((z - mouth) / 0.0045) ** 2)            # 입술 사이
-    d -= 0.01 * _g(ax, z, 0.075, -0.13, 0.012, 0.012)                    # 보조개 같은 입꼬리
-    d -= 0.018 * _g(x, z, 0, -0.197, 0.045, 0.012)                       # 아랫입술 밑 홈
-    return d
-
-
-def build_face(M, col, hc, hr):
-    F = Builder("본존_머리", M["buddha"], col)
-    res = bmesh.ops.create_uvsphere(F.bm, u_segments=320, v_segments=192, radius=1.0,
-                                    matrix=TRS(hc, scale=hr))
-    for v in res["verts"]:
-        p = v.co - hc
-        front = -p.y / hr.y
-        if p.z < -0.15:                       # 아래턱을 짧게: 입~턱 비례를 맞춤
-            v.co.z = hc.z - 0.15 + (p.z + 0.15) * 0.6
-            p = v.co - hc
-        if front <= 0.2:
-            continue
-        w = _smooth(0.2, 0.65, front)
-        v.co.y -= face_relief(p.x, p.z) * w
-    # 백호(미간의 흰 털)
-    F.sphere(TRS(hc + Vector((0, -hr.y * 0.935 - 0.012, 0.16)), scale=(0.026, 0.02, 0.026)), 16, 10)
-    return F
-
-
-def build_buddha(M):
-    col = get_collection("본존불_Buddha")
-    ped = Builder("연화대좌", M["granite"], col)
-    B = Builder("본존불", M["buddha"], col)
-    by = BUDDHA_Y
-    oct_rot = (0, 0, math.pi / 8)
-
-    # --- 대좌 ---
-    ped.cyl(TRS((0, by, 0.125), oct_rot), 1.5, 1.5, 0.25, 8)                 # 지대석
-    ped.cyl(TRS((0, by, 0.425), oct_rot), 1.4, 1.05, 0.35, 8)                # 하대(복련)
-    for j in range(16):
-        t = j / 16 * math.tau
-        ped.sphere(TRS((1.22 * math.cos(t), by + 1.22 * math.sin(t), 0.45),
-                       (0, -0.6, t), (0.12, 0.27, 0.07)), 14, 8)
-    ped.cyl(TRS((0, by, 0.875), oct_rot), 0.72, 0.72, 0.55, 8)               # 중대석
-    for j in range(8):
-        t = j / 8 * math.tau
-        ped.cyl(TRS((0.72 * math.cos(t), by + 0.72 * math.sin(t), 0.875)), 0.08, 0.08, 0.55, 12)
-    ped.cyl(TRS((0, by, 1.325), oct_rot), 0.9, 1.45, 0.35, 8)                # 상대(앙련)
-    for j in range(16):
-        t = (j + 0.5) / 16 * math.tau
-        ped.sphere(TRS((1.2 * math.cos(t), by + 1.2 * math.sin(t), 1.36),
-                       (0, 0.7, t), (0.12, 0.28, 0.08)), 14, 8)
-    ped.cyl(TRS((0, by, 1.55)), 1.48, 1.48, 0.1, 48)                         # 상대 갑석
-    z0 = 1.6
-
-    # --- 몸 (정면 = -Y, 부처의 오른쪽 = -X) ---
-    # 하체는 부처의 오른쪽으로 5.7° 돌아가 있다 [실측]
-    LEG = (Matrix.Translation((0, by, 0)) @ Matrix.Rotation(LEG_TWIST, 4, 'Z')
-           @ Matrix.Translation((0, -by, 0)))
-    B.sphere(LEG @ TRS((0, by - 0.15, z0 + 0.3), scale=(1.25, 0.82, 0.33)), 40, 20)    # 결가부좌 다리
-    for s in (-1, 1):
-        B.sphere(LEG @ TRS((s * 0.42, by - 0.72, z0 + 0.52), (0, 0, s * 0.4), (0.3, 0.14, 0.09)))  # 발
-    B.sphere(TRS((0, by + 0.08, z0 + 0.85), scale=(0.56, 0.42, 0.5)), 40, 20)          # 허리
-    B.sphere(TRS((0, by + 0.05, z0 + 1.45), scale=(0.7, 0.42, 0.52)), 40, 20)          # 가슴
-    for s in (-1, 1):
-        B.sphere(TRS((s * 0.66, by + 0.08, z0 + 1.74), scale=(0.27, 0.28, 0.25)))      # 어깨
-    # 왼쪽 어깨를 덮은 가사(편단우견) 주름
-    for k in range(4):
-        B.sphere(TRS((0.22 - k * 0.11, by - 0.36, z0 + 1.2 + k * 0.15),
-                     (0, 0.75, 0), (0.03, 0.03, 0.17)), 12, 8)
-    # 오른팔 — 항마촉지인: 손끝이 오른 무릎 앞을 가리킴
-    sh_r = (-0.68, by + 0.05, z0 + 1.66)
-    el_r = (-0.9, by - 0.12, z0 + 1.0)
-    hd_r = (-0.82, by - 0.78, z0 + 0.62)
-    B.limb(sh_r, el_r, 0.21, 0.17)
-    B.limb(el_r, hd_r, 0.16, 0.1)
-    B.sphere(TRS((-0.8, by - 0.9, z0 + 0.5), (0.5, 0, 0), (0.1, 0.07, 0.17)))
-    # 왼팔 — 손바닥을 위로 무릎 위에
-    sh_l = (0.68, by + 0.05, z0 + 1.66)
-    el_l = (0.86, by - 0.05, z0 + 1.0)
-    hd_l = (0.2, by - 0.5, z0 + 0.7)
-    B.limb(sh_l, el_l, 0.21, 0.17)
-    B.limb(el_l, hd_l, 0.16, 0.1)
-    B.sphere(TRS((0.12, by - 0.55, z0 + 0.68), (0, 0, 0.3), (0.18, 0.13, 0.06)))
-    # 가사 자락 (왼어깨에서 흘러내림)
-    B.sphere(TRS((0.42, by - 0.22, z0 + 1.4), (0.1, 0.35, 0), (0.14, 0.12, 0.42)), 16, 10)
-    # 목과 삼도
-    B.cyl(TRS((0, by + 0.02, z0 + 2.08)), 0.21, 0.19, 0.3, 32)
-    for k in range(3):
-        B.cyl(TRS((0, by + 0.02, z0 + 1.98 + k * 0.08)), 0.215 - k * 0.008, 0.215 - k * 0.008, 0.015, 32)
-    # 머리 — 고해상도 타원체에 얼굴 변위를 조각한 별도 오브젝트
-    hc = Vector((0, by - 0.02, z0 + 2.5))
-    hr = Vector((0.38, 0.4, 0.47))
-    H = build_face(M, col, hc, hr)
-    for s in (-1, 1):
-        # 길게 늘어진 귀: 귓바퀴 + 두툼한 귓불 + 안쪽 홈
-        H.sphere(TRS((s * 0.355, by + 0.04, z0 + 2.4), (0.12, 0, s * 0.06), (0.06, 0.12, 0.25)), 24, 16)
-        H.limb((s * 0.39, by + 0.0, z0 + 2.58), (s * 0.4, by - 0.02, z0 + 2.3), 0.016, 0.012, 10)
-        H.sphere(TRS((s * 0.37, by - 0.0, z0 + 2.2), scale=(0.05, 0.065, 0.075)), 16, 10)
-    # 육계
-    uc = Vector((0, by + 0.02, z0 + 2.97))
-    ur = Vector((0.25, 0.25, 0.2))
-    H.sphere(TRS(uc, scale=ur), 32, 16)
-    # 나발(소라 모양 머리카락)
-    def curls(center, radii, zmin, n):
-        g = math.pi * (3 - math.sqrt(5))
-        for i in range(n):
-            zz = 1 - 2 * (i + 0.5) / n
-            r = math.sqrt(1 - zz * zz)
-            t = g * i
-            d = Vector((r * math.cos(t), r * math.sin(t), zz))
-            if zz < zmin:
-                continue
-            if d.y < -0.55 and zz < 0.45:      # 얼굴 쪽 제외
-                continue
-            p = center + Vector((d.x * radii.x, d.y * radii.y, d.z * radii.z)) * 1.0
-            H.sphere(TRS(p, scale=(0.025,) * 3), 8, 6)
-    curls(hc, hr, 0.15, 700)
-    curls(uc, ur, -0.2, 260)
-    # 머리는 왼쪽으로 4.2° 돌아가 있다 [실측]
-    bmesh.ops.rotate(H.bm, verts=H.bm.verts, cent=hc, matrix=Matrix.Rotation(HEAD_TWIST, 3, 'Z'))
-    ped_obj = ped.finish(smooth=False)
-    body = B.finish()
-    head = H.finish()
-    mod = head.modifiers.new("Subsurf", 'SUBSURF')
-    mod.levels, mod.render_levels = 0, 1
-
-    # 실측 크기로 맞춤: 대좌 높이 1.34 m, 좌상 높이 3.5 m (모델링 기준 1.6 m / 3.17 m)
-    k = BUDDHA_H / (2.97 + 0.2)
-    ped_obj.matrix_world = Matrix.Diagonal((1, 1, PED_H / z0, 1))
-    Mb = (Matrix.Translation((0, by, PED_H)) @ Matrix.Diagonal((k, k, k, 1))
-          @ Matrix.Translation((0, -by, -z0)))
-    body.matrix_world = Mb
-    head.matrix_world = Mb
-
-    # 광배 중심 높이: 전실 입구(눈높이 1.6 m)에서 백호와 광배 중심이 겹치도록
-    global HALO_Z, HEAD_C
-    rot = Matrix.Translation(hc) @ Matrix.Rotation(HEAD_TWIST, 4, 'Z') @ Matrix.Translation(-hc)
-    urna = Mb @ rot @ (hc + Vector((0, -hr.y * 0.935 - 0.012, 0.16)))
-    eye = Vector((0, ANT_Y1, 1.6))
-    t = (R - eye.y) / (urna.y - eye.y)
-    HALO_Z = eye.z + (urna.z - eye.z) * t
-    HEAD_C = Mb @ hc
-    print(f"[석굴암] 백호 높이 {urna.z:.2f} m → 광배 중심 {HALO_Z:.2f} m")
-
-
-# ---------------------------------------------------------------------------
 # 비도와 전실
 # ---------------------------------------------------------------------------
 def build_corridor_antechamber(M):
@@ -661,7 +1065,7 @@ def build_corridor_antechamber(M):
         for k in range(n_fig):
             x = -length / 2 + (k + 0.5) * pw
             Fk = F @ Matrix.Translation((x, 0, 0))
-            relief_figure(RL, Fk, kind, z0=BASE_H + 0.06, h=fig_h)
+            place_figure(col, M["relief"], Fk, kind, BASE_H + 0.05, fig_h, variant=k)
             if k:                                    # 판석 이음매
                 RL.box(F @ TRS((x - pw / 2, 0.004, BASE_H + PANEL_H / 2), scale=(0.012, 0.01, PANEL_H)))
 
@@ -746,20 +1150,25 @@ def setup_lights():
     col = get_collection("조명_Lights")
     # 전실 입구로 들어오는 바깥 빛
     add_light("입구_빛", 'AREA', (0, ANT_Y1 - 1.5, 2.2), (math.radians(90), 0, 0),
-              900, (1.0, 0.93, 0.82), 6.0, col)
+              300, (1.0, 0.93, 0.82), 6.0, col)
     # 비도를 지나 본존을 비추는 빛
-    add_light("본존_스포트", 'SPOT', (0, COR_Y1, 3.0), (0, 0, 0), 1000,
+    add_light("본존_스포트", 'SPOT', (0, COR_Y1, 3.0), (0, 0, 0), 60,
               (1.0, 0.9, 0.75), 0.6, col)
     look_at(col.objects["본존_스포트"], (0, BUDDHA_Y, 3.4))
     col.objects["본존_스포트"].data.spot_size = math.radians(55)
     col.objects["본존_스포트"].data.spot_blend = 0.6
     # 주실 내부 은은한 반사광
-    add_light("주실_반사광", 'POINT', (0, -1.5, 5.5), (0, 0, 0), 250, (1.0, 0.85, 0.7), 1.5, col)
+    add_light("주실_반사광", 'POINT', (0, -1.5, 5.5), (0, 0, 0), 25, (1.0, 0.85, 0.7), 1.5, col)
+    # 참고 사진처럼 왼쪽 아래에서 비스듬히 올려 비추는 주광
+    add_light("주광_좌하", 'SPOT', (-1.45, ENT_Y - 0.6, 0.9), (0, 0, 0), 650, (1.0, 0.93, 0.84), 0.12, col)
+    look_at(col.objects["주광_좌하"], (0.1, BUDDHA_Y, PED_H + 1.7))
+    col.objects["주광_좌하"].data.spot_size = math.radians(75)
+    col.objects["주광_좌하"].data.spot_blend = 0.5
     # 얼굴 조형이 드러나도록 비스듬한 위쪽 앞에서 부드러운 빛
-    add_light("얼굴_키라이트", 'AREA', (-1.6, BUDDHA_Y - 1.6, 5.0), (0, 0, 0), 220,
+    add_light("얼굴_키라이트", 'AREA', (-1.6, BUDDHA_Y - 1.6, 5.0), (0, 0, 0), 12,
               (1.0, 0.92, 0.82), 0.8, col)
     look_at(col.objects["얼굴_키라이트"], (0, BUDDHA_Y - 0.3, 4.1))
-    add_light("광배_림라이트", 'POINT', (0, 2.4, 2.5), (0, 0, 0), 120, (1.0, 0.8, 0.6), 0.5, col)
+    add_light("광배_림라이트", 'POINT', (0, 2.4, 2.5), (0, 0, 0), 15, (1.0, 0.8, 0.6), 0.5, col)
 
     world = bpy.context.scene.world or bpy.data.worlds.new("World")
     bpy.context.scene.world = world
@@ -770,7 +1179,7 @@ def setup_lights():
     bg = world.node_tree.nodes.get("Background")
     if bg:
         bg.inputs["Color"].default_value = (0.45, 0.55, 0.7, 1)
-        bg.inputs["Strength"].default_value = 0.6
+        bg.inputs["Strength"].default_value = 0.25
 
 
 CAMERAS = {
@@ -779,6 +1188,7 @@ CAMERAS = {
     "inside":  ((-1.1, -2.6, 1.3),       (0.2, BUDDHA_Y, 3.6), 14),
     "dome":    ((0, -1.2, 1.0),          (0, -0.3, 8.0), 12),
     "face":    ((0.55, BUDDHA_Y - 2.1, 3.95), (0, BUDDHA_Y - 0.1, 4.08), 75),
+    "ref":     ((-0.1, BUDDHA_Y - 3.25, PED_H + 1.5), (0, BUDDHA_Y + 0.2, PED_H + 1.72), 22),
     "cutaway": ((7.5, -13.5, 13.0),      (0, -2.5, 1.2), 30),
 }
 
@@ -850,7 +1260,7 @@ def build():
     M = {
         "granite": stone_material("화강암", (0.52, 0.49, 0.45), (0.70, 0.67, 0.62), 5.0, 0.3),
         "relief":  stone_material("부조_화강암", (0.60, 0.57, 0.52), (0.76, 0.73, 0.68), 7.0, 0.2),
-        "buddha":  stone_material("본존_화강암", (0.68, 0.65, 0.60), (0.80, 0.77, 0.72), 3.0, 0.08, 0.6),
+        "buddha":  stone_material("본존_화강암", (0.50, 0.48, 0.44), (0.74, 0.71, 0.66), 3.0, 0.35, 0.72),
         "floor":   stone_material("바닥석", (0.38, 0.36, 0.33), (0.52, 0.50, 0.46), 2.0, 0.4),
         "wood":    flat_material("단청_목재", (0.32, 0.12, 0.07), 0.7),
         "shadow":  flat_material("감실_그늘", (0.05, 0.045, 0.04), 1.0),
