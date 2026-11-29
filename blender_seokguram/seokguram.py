@@ -52,13 +52,13 @@ COR_LEN = 9.0 * TR      # [실측] 통로 깊이 9 TR
 COR_HALF = 6.0 * TR     # [실측] 통로 불상판석 사이 12 TR (안상석 사이 11½ TR)
 ANT_LEN = 4.63          # [실측] 현재(1960년대 수리 후 펼친) 전실 깊이 4.63 m
 ANT_HALF = 11.25 * TR   # [실측] 전실 불상판석 사이 22½ TR ≈ 6.68 m
-COR_H = LINTEL_TOP      # [추정] 통로 천장 = 이맛돌 윗면
+COR_H = LINTEL_TOP + 0.9  # [영상 단면도] 통로는 전실보다 천장이 높다 (감실 띠 중간쯤)
 ANT_H = 5.6             # [추정] 현대 목조 전실 지붕 높이
-PED_H = 1.34            # [실측·위키백과] 연화대좌 높이 1.34 m
+PED_H = 1.6             # [영상 단면도] 대좌 윗면 ≈ 전실에 선 사람의 눈높이 (지름 12 TR)
 BUDDHA_H = 3.5          # [실측·위키백과] 본존 좌상 높이 3.5 m
 # [실측] 주실 원의 중심은 팔각 중대석의 앞면에 접한다 → 대좌 중심은 그만큼 뒤
-SHAFT_R = 0.72
-BUDDHA_Y = SHAFT_R * math.cos(math.pi / 8)
+SHAFT_R = 0.80
+BUDDHA_Y = 0.60         # [영상 단면도] 대좌 중심은 주실 중심보다 약 0.6 m 뒤
 # [실측] 본존의 비틀림: 하체 오른쪽 5.7°, 어깨 왼쪽 3.0°, 머리 왼쪽 4.2°
 LEG_TWIST, HEAD_TWIST = math.radians(-5.7), math.radians(4.2)
 
@@ -462,10 +462,10 @@ def sculpt_buddha_body():
     legs.append(C((1.02, -0.42, 0.28), (-0.45, -0.72, 0.25), 0.25, 0.17))   # 왼 정강이(아래)
     legs.append(C((-1.02, -0.42, 0.38), (0.45, -0.76, 0.56), 0.26, 0.17))   # 오른 정강이(위)
     for p in legs:
-        F.add(p, 0.06)
-    F.add(E((0, -0.22, 0.24), (0.70, 0.45, 0.20)), 0.10)                    # 무릎 사이
+        F.add(p, 0.035)
+    F.add(E((0, -0.15, 0.20), (0.60, 0.40, 0.17)), 0.08)                    # 무릎 사이
     for s in (-1, 1):
-        F.add(E((s * 0.99, -0.42, 0.34), (0.32, 0.32, 0.31)), 0.08)         # 둥근 무릎
+        F.add(E((s * 0.95, -0.45, 0.38), (0.37, 0.38, 0.36)), 0.07)         # 크고 둥근 무릎
     foot = [E((0.66, -0.74, 0.60), (0.30, 0.13, 0.085), (0.1, 0.0, 0.22))]  # 발바닥이 위로
     F.add(foot[0], 0.05)
     for i in range(5):                                                       # 발가락
@@ -516,15 +516,15 @@ def sculpt_buddha_body():
     f -= 0.007 * np.exp(-((g - 0.03) / 0.025) ** 2) * sstep(0.95, 1.05, Z) * not_bare * sstep(2.1, 2.0, Z)
     # 가슴·배의 사선 주름 (옷깃과 나란히, 배 쪽으로 처지는 호)
     sag = g + 0.10 * np.cos(np.clip((X + 0.05) / 0.55, -1.5, 1.5)) - 0.1
-    f -= (0.0075 * pulse(sag, 0.088, 4) * sstep(0.09, 0.16, g) * sstep(1.0, 0.85, g)
+    f -= (0.007 * pulse(sag, 0.125, 9) * sstep(0.09, 0.16, g) * sstep(1.0, 0.85, g)
           * sstep(0.74, 0.9, Z) * sstep(0.85, 0.7, X) * front * not_bare)
     # 왼 소매 주름
     d_la = F.dist(l_arm)
     along = (X - 0.84) * 0.2 + (Z - 1.88) * (-0.95) + (Y - 0.14) * (-0.3)
-    f -= 0.005 * pulse(along, 0.13, 2) * sstep(0.07, 0.03, d_la) * sstep(0.60, 0.72, X) * not_bare
+    f -= 0.006 * pulse(along, 0.17, 7) * sstep(0.07, 0.03, d_la) * sstep(0.60, 0.72, X) * not_bare
     # 다리를 감싼 옷주름: 정강이를 따라 흐르는 선 + 무릎에서 퍼지는 선
     legq = Z + 0.16 * np.abs(X) + 0.25 * np.clip(Y + 0.4, -0.5, 0.5)
-    f -= (0.005 * pulse(legq, 0.095, 4) * sstep(0.72, 0.60, Z) * sstep(0.02, 0.06, Z)
+    f -= (0.004 * pulse(legq, 0.17, 10) * sstep(0.72, 0.60, Z) * sstep(0.02, 0.06, Z)
           * sstep(-0.1, -0.3, Y) * not_bare)
     # 배 아래 띠 매듭과 목의 삼도
     # 젖꼭지 (맨살인 오른 가슴)
@@ -648,25 +648,28 @@ def build_buddha(M):
     ped = Builder("연화대좌", M["granite"], col)
     by = BUDDHA_Y
     oct_rot = (0, 0, math.pi / 8)
-    # --- 대좌 (모델링 기준 높이 1.6 → 실측 1.34 m 로 맞춤) ---
-    ped.cyl(TRS((0, by, 0.125), oct_rot), 1.5, 1.5, 0.25, 8)                 # 지대석
-    ped.cyl(TRS((0, by, 0.425), oct_rot), 1.4, 1.05, 0.35, 8)                # 하대(복련)
-    for j in range(16):
-        t = j / 16 * math.tau
-        ped.sphere(TRS((1.22 * math.cos(t), by + 1.22 * math.sin(t), 0.45),
-                       (0, -0.6, t), (0.12, 0.27, 0.07)), 14, 8)
-    ped.cyl(TRS((0, by, 0.875), oct_rot), SHAFT_R, SHAFT_R, 0.55, 8)         # 중대석
+    # --- 대좌: 둥근 하대(복련) + 기둥 달린 팔각 중대 + 둥근 상대(앙련), 높이 1.6 m ---
+    pet = Builder("연화대좌_꽃잎", M["granite"], col)
+    ped.cyl(TRS((0, by, 0.10)), 1.78, 1.78, 0.20, 72)                        # 둥근 지대석 (지름 12 TR)
+    ped.cyl(TRS((0, by, 0.325)), 1.62, 1.24, 0.25, 72)                       # 하대
+    ped.cyl(TRS((0, by, 0.50)), 1.18, 1.18, 0.10, 72)
+    ped.cyl(TRS((0, by, 0.85), oct_rot), 0.64, 0.64, 0.60, 8)                # 팔각 중대석
     for j in range(8):
-        t = j / 8 * math.tau
-        ped.cyl(TRS((SHAFT_R * math.cos(t), by + SHAFT_R * math.sin(t), 0.875)), 0.08, 0.08, 0.55, 12)
-    ped.cyl(TRS((0, by, 1.325), oct_rot), 0.9, 1.45, 0.35, 8)                # 상대(앙련)
-    for j in range(16):
-        t = (j + 0.5) / 16 * math.tau
-        ped.sphere(TRS((1.2 * math.cos(t), by + 1.2 * math.sin(t), 1.36),
-                       (0, 0.7, t), (0.12, 0.28, 0.08)), 14, 8)
-    ped.cyl(TRS((0, by, 1.55)), 1.5, 1.5, 0.1, 64)                           # 둥근 좌대 윗돌
-    ped_obj = ped.finish(smooth=False)
-    ped_obj.matrix_world = Matrix.Diagonal((1, 1, PED_H / 1.6, 1))
+        t = (j + 0.5) / 8 * math.tau
+        ped.cyl(TRS((SHAFT_R * math.cos(t), by + SHAFT_R * math.sin(t), 0.85), (0, 0, t + math.pi / 8)),
+                0.085, 0.085, 0.60, 8)
+    ped.cyl(TRS((0, by, 1.20)), 1.18, 1.18, 0.10, 72)
+    ped.cyl(TRS((0, by, 1.375)), 1.22, 1.48, 0.25, 72)                       # 상대
+    ped.cyl(TRS((0, by, 1.55)), 1.5, 1.5, 0.10, 72)                          # 좌대 윗돌
+    for j in range(24):
+        t = j / 24 * math.tau
+        pet.sphere(TRS((1.44 * math.cos(t), by + 1.44 * math.sin(t), 0.33),
+                       (0, 0.55, t), (0.24, 0.17, 0.06)), 16, 8)             # 복련(엎은 연꽃)
+        t += math.pi / 24
+        pet.sphere(TRS((1.37 * math.cos(t), by + 1.37 * math.sin(t), 1.38),
+                       (0, -0.75, t), (0.20, 0.17, 0.06)), 16, 8)            # 앙련(받친 연꽃)
+    ped.finish(smooth=False)
+    pet.finish()
 
     # --- 몸과 머리 ---
     origin = Vector((0, by + 0.22, PED_H))          # 좌상이 좌대 중앙에 오도록
@@ -683,7 +686,7 @@ def build_buddha(M):
     global HALO_Z, HEAD_C
     HEAD_C = Th @ Vector((0, 0, 0))
     urna = Th @ Vector((0, -0.325, 0.138))
-    eye = Vector((0, ANT_Y1, 1.6))
+    eye = Vector((0, COR_Y1 - ANT_LEN * 0.5, 1.6))   # 전실 가운데 선 사람의 눈
     t = (R - eye.y) / (urna.y - eye.y)
     HALO_Z = eye.z + (urna.z - eye.z) * t
     print(f"[석굴암] 백호 높이 {urna.z:.2f} m → 광배 중심 {HALO_Z:.2f} m")
@@ -960,12 +963,12 @@ def build_rotunda(M):
 
     # 뒷벽 연화 광배 — 민무늬 원판 둘레를 연꽃잎이 두른다 (중심 높이는 백호와 겹치도록 계산)
     F = wall_frame(math.pi / 2)
-    hz, hr_ = HALO_Z, 1.12      # 반경은 [추정]
+    hz, hr_ = HALO_Z, 1.0       # 감실 띠 가운데에 세운 둥근 광배석, 띠 위로 솟는다
     disc = lambda r, y, t: relief.cyl(F @ TRS((0, y, hz), (math.pi / 2, 0, 0)), r, r, t, 96)
-    F = F @ Matrix.Translation((0, 0.16, 0))  # 돔 첫 단에 가리지 않게 앞으로 내어 붙임
+    F = F @ Matrix.Translation((0, 0.24, 0))  # 돔 첫 단에 가리지 않게 앞으로 내어 붙임
     disc(hr_, -0.06, 0.22)                    # 바탕(광배석)
     disc(hr_ * 0.70, 0.045, 0.03)             # 안쪽 민무늬 원판
-    npet = 32
+    npet = 28
     for j in range(npet):
         t = (j + 0.5) / npet * math.tau
         rr = hr_ * 0.845
@@ -1027,9 +1030,13 @@ def build_dome(M):
             for j in range(10):
                 th = (j + 0.25 * k) / 10 * math.tau
                 radial = Vector((math.cos(th) * math.cos(p0), math.sin(th) * math.cos(p0), math.sin(p0)))
-                p_in = c + radial * (R - 0.32)
-                p_out = c + radial * (R + 0.1)
-                tenon.limb(p_in, p_out, 0.13, 0.13, 12)
+                # 쐐기돌: 판석 사이에 끼워 돔 바깥으로 길게 뻗는 막대, 안쪽엔 머리만 보인다
+                xt = Vector((-math.sin(th), math.cos(th), 0))
+                Fw = Matrix((xt, -radial, xt.cross(-radial))).transposed().to_4x4()
+                Fw.translation = c + radial * (R + 0.95)
+                dome.box(Fw @ TRS(scale=(0.34, 2.2, 0.30)))
+                tenon.sphere(TRS(c + radial * (R - 0.16)) @ Fw.to_3x3().to_4x4()
+                             @ TRS(scale=(0.21, 0.13, 0.18)), 16, 10)
     # 판석 뒤 돔 외피(틈으로 하늘이 보이지 않도록)
     dome.hemisphere(c, R + 0.37)
     # 연화 덮개돌
@@ -1055,15 +1062,23 @@ def build_corridor_antechamber(M):
     wood = Builder("전실_목조", M["wood"], col)
     fl = Builder("비도_전실_바닥", M["floor"], col)
 
-    def straight_wall(F, length, kind, n_fig, fig_h):
-        """안상석 + 불상판석 + 이맛돌로 이루어진 직선 벽 (F: 벽 중앙의 국소좌표)."""
+    def straight_wall(F, length, kind, n_fig, fig_h, eaves=False):
+        """안상석 + 불상판석 + 처마돌로 이루어진 직선 벽 (F: 벽 중앙의 국소좌표)."""
         W.box(F @ TRS((0, -1.5 * TR / 2 + TR / 4, BASE_H / 2), scale=(length, 1.5 * TR, BASE_H)))
         W.box(F @ TRS((0, -PANEL_T / 2, BASE_H + PANEL_H / 2), scale=(length, PANEL_T, PANEL_H)))
-        W.box(F @ TRS((0, -LINTEL_H / 2 + 0.03, PANEL_TOP + LINTEL_H / 2),
-                      scale=(length, LINTEL_H, LINTEL_H)))
+        if eaves:   # 전실: 긴 처마돌 위로 머릿돌이 십자로 교차하며 안팎으로 내민다
+            W.box(F @ TRS((0, -0.15, PANEL_TOP + LINTEL_H / 2), scale=(length, 0.78, LINTEL_H)))
+        else:
+            W.box(F @ TRS((0, -LINTEL_H / 2 + 0.03, PANEL_TOP + LINTEL_H / 2),
+                          scale=(length, LINTEL_H, LINTEL_H)))
         pw = length / n_fig
         for k in range(n_fig):
             x = -length / 2 + (k + 0.5) * pw
+            if eaves:
+                W.box(F @ TRS((x, -0.2, PANEL_TOP + LINTEL_H / 2 + 0.02), scale=(0.44, 1.55, LINTEL_H + 0.1)))
+            # 기단석의 안상(眼象) 무늬
+            RL.box(F @ TRS((x, TR / 4 + 0.006, BASE_H * 0.5), scale=(pw * 0.84, 0.012, BASE_H * 0.62)))
+            fl.box(F @ TRS((x, TR / 4 + 0.009, BASE_H * 0.5), scale=(pw * 0.70, 0.012, BASE_H * 0.46)))
             Fk = F @ Matrix.Translation((x, 0, 0))
             place_figure(col, M["relief"], Fk, kind, BASE_H + 0.05, fig_h, variant=k)
             if k:                                    # 판석 이음매
@@ -1086,26 +1101,48 @@ def build_corridor_antechamber(M):
         W.box(TRS((0, y, COR_H + 0.2), scale=(2 * COR_HALF + 0.3, COR_LEN / 4 * 0.97, 0.4)))
     W.box(TRS((0, yc + 0.4, (COR_H + 0.4 + WALL_H + 0.6) / 2),
               scale=(2 * COR_HALF + 1.2, COR_LEN - 0.8, WALL_H + 0.2 - COR_H)))
-    # 주실 입구 팔각 돌기둥 2개 + 첨차석(높이 1¾ TR)
+    # 주실 입구 팔각 돌기둥: 연꽃 받침 + 중간의 연꽃 띠 + 첨차석, 그 위에 걸친 홍예석(아치)
+    xp, yp, o8 = COR_HALF - 0.18, COR_Y0 + 0.02, (0, 0, math.pi / 8)
+    cap_top = 4.0
     for s_ in (-1, 1):
-        x = s_ * (COR_HALF - 0.18)
-        y = COR_Y0 + 0.02
-        W.cyl(TRS((x, y, BASE_H / 2), (0, 0, math.pi / 8)), 0.3, 0.3, BASE_H, 8)
-        W.cyl(TRS((x, y, (BASE_H + PANEL_TOP) / 2), (0, 0, math.pi / 8)), 0.19, 0.19, PANEL_H, 8)
-        W.cyl(TRS((x, y, PANEL_TOP - 0.1), (0, 0, math.pi / 8)), 0.28, 0.22, 0.2, 8)
-        W.box(TRS((x * 0.92, y, LINTEL_TOP - 1.75 * TR / 2), scale=(0.8, 0.5, 1.75 * TR)))
+        x = s_ * xp
+        W.cyl(TRS((x, yp, 0.06), o8), 0.36, 0.36, 0.12, 8)
+        W.cyl(TRS((x, yp, 0.24)), 0.34, 0.23, 0.24, 20)                      # 연꽃 받침
+        W.cyl(TRS((x, yp, 2.0), o8), 0.20, 0.20, 3.30, 8)                    # 기둥 몸
+        W.cyl(TRS((x, yp, 1.78)), 0.21, 0.31, 0.14, 20)                      # 연꽃 띠
+        W.cyl(TRS((x, yp, 1.92)), 0.31, 0.21, 0.14, 20)
+        for j in range(8):
+            t = j / 8 * math.tau
+            RL.sphere(TRS((x + 0.27 * math.cos(t), yp + 0.27 * math.sin(t), 0.24), (0, 0.6, t),
+                          (0.09, 0.08, 0.03)), 10, 6)
+            RL.sphere(TRS((x + 0.27 * math.cos(t), yp + 0.27 * math.sin(t), 1.85), (0, 0, t),
+                          (0.06, 0.09, 0.11)), 10, 6)
+        W.box(TRS((x, yp, cap_top - 0.175), scale=(0.92, 0.62, 0.35)))       # 첨차석
+    rise, th_ = 0.45, 0.30
+    rho = (xp * xp + rise * rise) / (2 * rise)
+    a_max, cz = math.asin(xp / rho), cap_top + rise - rho
+    for j in range(11):
+        t = -a_max + (j + 0.5) / 11 * 2 * a_max
+        W.box(TRS((rho * math.sin(t), yp, cz + rho * math.cos(t) - th_ / 2), (0, t, 0),
+                  (2 * rho * a_max / 11 * 1.03, 0.60, th_)))
 
     # 전실: 팔부신중 좌우 4구씩
     ay = (COR_Y1 + ANT_Y1) / 2
     for s_ in (-1, 1):
         F = frame((s_ * ANT_HALF, ay, 0), (-s_, 0, 0))
-        straight_wall(F, ANT_LEN, "guardian", 4, 2.1)
+        straight_wall(F, ANT_LEN, "guardian", 4, 2.1, eaves=True)
+        # 전실 앞끝에서 안쪽으로 꺾이는 기단석
+        W.box(TRS((s_ * (ANT_HALF - 0.42), ANT_Y1 + 0.24, BASE_H / 2), scale=(0.85, 0.46, BASE_H)))
         W.box(TRS((s_ * (ANT_HALF + 0.6), ay, (LINTEL_TOP + ANT_H) / 2), scale=(0.8, ANT_LEN, ANT_H - LINTEL_TOP)))
         # 비도 입구 좌우의 금강역사 벽 (전실 쪽을 향함)
         wl = ANT_HALF - COR_HALF
         F = frame((s_ * (COR_HALF + wl / 2), COR_Y1, 0), (0, -1, 0))
-        straight_wall(F, wl, "vajra", 1, 2.45)
+        straight_wall(F, wl, "vajra", 1, 2.45, eaves=True)
     W.box(TRS((0, COR_Y1 + 0.35, (LINTEL_TOP + ANT_H) / 2), scale=(2 * ANT_HALF, 0.7, ANT_H - LINTEL_TOP)))
+    # 전실 돌천장: 머릿돌 위에 얹힌 판석 (단면 뷰에서는 숨김)
+    ceil = Builder("전실_천장", M["granite"], col)
+    ceil.box(TRS((0, ay, LINTEL_TOP + 0.26), scale=(2 * ANT_HALF + 1.4, ANT_LEN, 0.3)))
+    ceil.finish(smooth=False)
     # 목조 전실 지붕 (현대 목조 전각을 단순화)
     wood.box(TRS((0, ay - 0.5, ANT_H + 0.1), scale=(2 * ANT_HALF + 1.6, ANT_LEN + 1.2, 0.2)))
     for k in range(7):
@@ -1160,7 +1197,7 @@ def setup_lights():
     # 주실 내부 은은한 반사광
     add_light("주실_반사광", 'POINT', (0, -1.5, 5.5), (0, 0, 0), 25, (1.0, 0.85, 0.7), 1.5, col)
     # 참고 사진처럼 왼쪽 아래에서 비스듬히 올려 비추는 주광
-    add_light("주광_좌하", 'SPOT', (-1.45, ENT_Y - 0.6, 0.9), (0, 0, 0), 650, (1.0, 0.93, 0.84), 0.12, col)
+    add_light("주광_좌하", 'SPOT', (-0.9, ENT_Y - 1.3, 0.8), (0, 0, 0), 650, (1.0, 0.93, 0.84), 0.12, col)
     look_at(col.objects["주광_좌하"], (0.1, BUDDHA_Y, PED_H + 1.7))
     col.objects["주광_좌하"].data.spot_size = math.radians(75)
     col.objects["주광_좌하"].data.spot_blend = 0.5
@@ -1188,7 +1225,8 @@ CAMERAS = {
     "inside":  ((-1.1, -2.6, 1.3),       (0.2, BUDDHA_Y, 3.6), 14),
     "dome":    ((0, -1.2, 1.0),          (0, -0.3, 8.0), 12),
     "face":    ((0.55, BUDDHA_Y - 2.1, 3.95), (0, BUDDHA_Y - 0.1, 4.08), 75),
-    "ref":     ((-0.1, BUDDHA_Y - 3.25, PED_H + 1.5), (0, BUDDHA_Y + 0.2, PED_H + 1.72), 22),
+    "ref":     ((-0.1, BUDDHA_Y - 3.5, PED_H + 1.2), (0, BUDDHA_Y + 0.2, PED_H + 1.6), 22),
+    "exterior": ((8.5, -11.0, 15.0),     (0, -1.0, 6.5), 30),
     "cutaway": ((7.5, -13.5, 13.0),      (0, -2.5, 1.2), 30),
 }
 
@@ -1301,7 +1339,7 @@ def parse_args():
 def render_views(opt):
     sc = bpy.context.scene
     os.makedirs(opt["out"], exist_ok=True)
-    hide_for_cutaway = ["돔_판석", "돔_주먹돌", "전실_목조"]
+    hide_for_cutaway = ["돔_판석", "돔_주먹돌", "전실_목조", "전실_천장"]
     for v in opt["views"]:
         sc.camera = bpy.data.objects["CAM_" + v]
         for n in hide_for_cutaway:
