@@ -7,7 +7,6 @@
 | ![](preview/front.png) | ![](preview/buddha.png) |
 | ![](preview/wall.png) | ![](preview/face.png) |
 | ![](preview/side.png) | ![](preview/above.png) |
-| ![](preview/dome.png) | |
 
 ```bash
 /Applications/Blender.app/Contents/MacOS/Blender -b -P build_seokguram.py -- \
