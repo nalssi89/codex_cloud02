@@ -5,7 +5,7 @@
           --out ./renders --save ./seokguram_v2.blend
 
 돌 하나하나를 실제 부재처럼 따로 만들고 모서리를 깎았다. 치수 단위는 당척(TR = 0.297 m).
-assets/ 폴더에 buddha.glb(본존)와 relief_*.png(부조 높이맵)가 있으면 불러와 배치한다.
+본존과 부조는 실물 사진에서 추정한 깊이(assets/*.npz)로 만든다.
 """
 import bpy, bmesh, math, os, sys
 import numpy as np
@@ -53,6 +53,28 @@ def obj_from(name, V, F, mat, col, smooth=False, bevel=0.0, seg=2):
         m.width, m.segments, m.limit_method, m.angle_limit = bevel, seg, 'ANGLE', math.radians(40)
         m.harden_normals = False
     return ob
+
+
+def fast_mesh(name, V, Q, mat, col):
+    me = bpy.data.meshes.new(name); me.vertices.add(len(V)); me.vertices.foreach_set("co", V.astype(np.float32).ravel())
+    me.loops.add(Q.size); me.loops.foreach_set("vertex_index", Q.astype(np.int32).ravel()); me.polygons.add(len(Q))
+    me.polygons.foreach_set("loop_start", np.arange(0, Q.size, 4, dtype=np.int32)); me.polygons.foreach_set("loop_total", np.full(len(Q), 4, np.int32))
+    me.polygons.foreach_set("use_smooth", np.ones(len(Q), bool)); me.update(calc_edges=True); me.materials.append(mat)
+    ob = bpy.data.objects.new(name, me); coll(col).objects.link(ob); return ob
+
+
+def grid_quads(n, m, keep=None):
+    i = np.arange(n*m).reshape(n, m); Q = np.stack([i[:-1, :-1], i[1:, :-1], i[1:, 1:], i[:-1, 1:]], -1)
+    return Q.reshape(-1, 4) if keep is None else Q[keep[:-1, :-1] & keep[1:, :-1] & keep[1:, 1:] & keep[:-1, 1:]]
+
+
+_rel = None
+def height(name):
+    """assets/reliefs.npz 의 높이맵. '-이름'이면 좌우를 뒤집는다."""
+    global _rel
+    if _rel is None: _rel = np.load(os.path.join(ASSETS, "reliefs.npz"))
+    H = _rel[name.lstrip("-")].astype(np.float32) / 65535 * 1.6 - .2
+    return H[:, ::-1] if name[0] == "-" else H
 
 
 class Pile:
@@ -114,8 +136,10 @@ def ring_profile(a0, a1, prof, g=0.004, nu=8):
 class Wall:
     """평평한 벽의 국소좌표: s=수평, d=방 안쪽, z=위."""
     def __init__(s, p, inward):
-        s.p = Vector((*p, 0)); s.n = Vector((*inward, 0)).normalized(); s.t = s.n.cross(Vector((0, 0, 1)))
+        s.p = Vector((*p, 0)); s.n = Vector((*inward, 0)).normalized(); s.t = Vector((0, 0, 1)).cross(s.n)   # t: 벽을 마주 본 사람의 오른쪽
     def __call__(s, h, d, z): return tuple(s.p + s.t * h + s.n * d + Vector((0, 0, z)))
+    def vec(s, h, d, z):
+        return np.stack([s.p.x + s.t.x*h + s.n.x*d, s.p.y + s.t.y*h + s.n.y*d, z], -1)
     def box(s, h0, h1, d0, d1, z0, z1):
         return lattice(lambda u, v, w: s(h0 + (h1-h0)*u, d0 + (d1-d0)*w, z0 + (z1-z0)*v), 1, 1)
     def profile(s, h0, h1, prof):
@@ -127,6 +151,8 @@ class Curve:
     """곡면 벽의 국소좌표 (s = 호 길이)."""
     def __init__(s, a, r): s.a, s.r = a, r
     def __call__(s, h, d, z): return pol(s.a - h / s.r, s.r - d, z)
+    def vec(s, h, d, z):
+        a = s.a - h / s.r; return np.stack([(s.r - d)*np.cos(a), (s.r - d)*np.sin(a), z], -1)
 
 
 def tube(path, r, n=8, closed=True):
@@ -183,7 +209,7 @@ def petal(u, v, tip=1.0):
 
 
 # ------------------------------------------------------------------ materials
-def granite(name, base, stain=0.5, bump=1.0):
+def granite(name, base, stain=0.5, bump=1.0, grain=1.0, k=1.0):
     m = bpy.data.materials.new(name)
     if not m.node_tree: m.use_nodes = True
     N, L = m.node_tree.nodes, m.node_tree.links
@@ -201,8 +227,8 @@ def granite(name, base, stain=0.5, bump=1.0):
         L.new(a, x.inputs[1]); L.new(b, x.inputs[2]); return x.outputs[0]
     W = (1, 1, 1)
     c = ramp(noise(1.3, 6), .35, .68, [v*.80 for v in base], [min(1, v*1.12) for v in base])
-    c = mul(c, ramp(noise(95, 3, .7), .36, .50, (.34, .32, .30), W), .8)      # 흑운모 알갱이
-    c = mul(c, ramp(noise(48, 3, .7), .40, .62, (.80, .77, .72), W), .9)      # 장석 얼룩
+    c = mul(c, ramp(noise(95*grain, 3, .7), .36, .50, (.34, .32, .30), W), .8*k)      # 흑운모 알갱이
+    c = mul(c, ramp(noise(48*grain, 3, .7), .40, .62, (.80, .77, .72), W), .9*k)      # 장석 얼룩
     c = mul(c, ramp(noise(2.6, 9, .72), .50, .72, W, (.78, .60, .42)), stain) # 철분 얼룩
     rnd = N.new("ShaderNodeNewGeometry")                                       # 돌마다 다른 색
     c = mul(c, ramp(rnd.outputs["Random Per Island"], 0, 1, (.80, .78, .75), W), .9)
@@ -210,7 +236,7 @@ def granite(name, base, stain=0.5, bump=1.0):
     c = mul(c, ramp(ao.outputs["AO"], .35, .85, (.36, .32, .28), W), .75)      # 틈새 때
     L.new(c, bs.inputs["Base Color"]); bs.inputs["Roughness"].default_value = .86
     add = N.new("ShaderNodeMath"); add.operation = 'MULTIPLY_ADD'; add.inputs[1].default_value = .35
-    L.new(noise(130, 3, .7), add.inputs[0]); L.new(noise(22, 6, .65), add.inputs[2])
+    L.new(noise(130*grain, 3, .7), add.inputs[0]); L.new(noise(22*grain, 6, .65), add.inputs[2])
     bp = N.new("ShaderNodeBump"); bp.inputs["Distance"].default_value = .008 * bump; bp.inputs["Strength"].default_value = .55
     L.new(add.outputs[0], bp.inputs["Height"]); L.new(bp.outputs[0], bs.inputs["Normal"])
     return m
@@ -236,20 +262,11 @@ def base_profile(r):   # 안상석 단면: 아래위 띠가 살짝 나온다
 def flat_base(): return [(r_, z) for r_, z in ((.03, 0), (.03, .12), (-.012, .135), (-.012, .775), (.03, .79), (.03, BASE_H), (-.446, BASE_H), (-.446, 0))]
 
 
-def slab_front(P, G, W, w, relief=None):
-    """판석 앞면 테두리와 부조."""
-    z0, z1, hw = BASE_H + .05, SLAB_TOP - .05, w/2 - .045
-    path = [W(-hw, 0, z0), W(hw, 0, z0), W(hw, 0, z1), W(-hw, 0, z1)]
-    for a, b in zip(path, path[1:] + path[:1]):
-        G.add(*tube([a, tuple((Vector(a)+Vector(b))/2), b], .007, 6, closed=False))
-    f = os.path.join(ASSETS, f"relief_{relief}.png")
-    if relief and os.path.exists(f):
-        im = bpy.data.images.load(f); iw, ih = im.size
-        H = np.array(im.pixels[:], np.float32).reshape(ih, iw, 4)[..., 0]
-        st = max(1, ih // 620); H = H[::st, ::st]; n, m = H.shape
-        sw = min(w - .10, SLAB_H * m / n); sh = sw * n / m; zb = BASE_H + (SLAB_H - sh) / 2
-        V = [W(-sw/2 + sw*j/(m-1), float(H[i, j])*.17 - .004, zb + sh*i/(n-1)) for i in range(n) for j in range(m)]
-        P.add(V, [(i*m+j, i*m+j+1, (i+1)*m+j+1, (i+1)*m+j) for i in range(n-1) for j in range(m-1)])
+def slab_front(W, w, relief, mat, col, depth):
+    """판석 앞면에 실제 부조 사진에서 추정한 높이를 새긴다."""
+    H = height(relief); n, m = H.shape; m_ = .035
+    h = np.linspace(-w/2 + m_, w/2 - m_, m)[None].repeat(n, 0); z = np.linspace(SLAB_TOP - m_, BASE_H + m_, n)[:, None].repeat(m, 1)
+    fast_mesh("부조_" + relief, W.vec(h, H*depth - .003, z).reshape(-1, 3), grid_quads(n, m), mat, col)
 
 
 RELIEFS = ["indra", "manjusri"] + [f"disciple{i}" for i in range(1, 6)] + ["guanyin"] + \
@@ -258,7 +275,7 @@ RELIEFS = ["indra", "manjusri"] + [f"disciple{i}" for i in range(1, 6)] + ["guan
 
 def rotunda(M):
     a0, span = -math.pi/2 + GAP, math.tau - 2*GAP
-    base, slab, head, line, rel = Pile(), Pile(), Pile(), Pile(), Pile()
+    base, slab, head, line = Pile(), Pile(), Pile(), Pile()
     for i in range(10):
         a, b = a0 + span*i/10, a0 + span*(i+1)/10
         base.add(*ring_profile(a, b, base_profile(R_BASE), nu=14))
@@ -268,7 +285,7 @@ def rotunda(M):
     for i in range(15):
         a, b = a0 + span*i/15, a0 + span*(i+1)/15
         slab.add(*ring_block(a, b, R, R+SLAB_T, BASE_H, SLAB_TOP, .006, 10))
-        slab_front(rel, line, Curve((a+b)/2, R), (b-a)*R, RELIEFS[14-i])
+        slab_front(Curve((a+b)/2, R), (b-a)*R, RELIEFS[14-i], M["slab"], "주실", .15)
     r, z = R, SLAB_TOP
     prof = [(r-.02, z), (r-.02, z+.13), (r-.07, z+.16), (r-.07, z+.30), (r-.11, z+.33), (r-.11, z+HEAD_H), (r+.6, z+HEAD_H), (r+.6, z)]
     for i in range(12): head.add(*ring_profile(a0-.03 + (span+.06)*i/12, a0-.03 + (span+.06)*(i+1)/12, prof, nu=12))
@@ -276,7 +293,6 @@ def rotunda(M):
     slab.make("판석", M["slab"], "주실", bevel=.010)
     head.make("이맛돌", M["wall"], "주실", bevel=.012)
     line.make("안상_테두리", M["slab"], "주실", smooth=True)
-    if rel.V: rel.make("주실_부조", M["slab"], "주실", smooth=True)
 
 
 def niches(M):
@@ -299,6 +315,10 @@ def niches(M):
             n = len(out); V = [Curve(a, r)(x, 0, z) if j else pol(a - x/R, r, z) for j, r in enumerate((R-.4, R+.62)) for x, z in out]
             V = [pol(a - x/R, r, z) for r in (R-.4, R+.62) for x, z in out]
             cutters.add(V, [tuple(range(n)), tuple(range(n, 2*n))] + [(i, (i+1) % n, n+(i+1) % n, n+i) for i in range(n)])
+            if k < 4:                                  # 감실 상 8구 (2구는 예부터 비어 있다)
+                nm = ("n3", "n4", "-n3", "-n4")[(k + (s > 0)) % 4]; H = height(nm); n_, m_ = H.shape; W = Curve(a, R + .30)
+                fw = 1.02 * m_ / n_; hh, zz = np.meshgrid(np.linspace(-fw/2, fw/2, m_), np.linspace(HEAD_TOP + 1.03, HEAD_TOP + .005, n_))
+                fast_mesh("감실상", W.vec(hh, H*.24, zz).reshape(-1, 3), grid_quads(n_, m_, H > -.15), M["slab"], "주실")
             edge = [pol(a - x*1.09/R, r0, z + (.05 if z > zt-.34 else 0)) for x, z in out[1:]] + [pol(a + hw*1.09/R, r0, zb)]
             line.add(*tube(edge, .008, 6, closed=False))
     # 광배 자리의 벽과 입구 위 벽
@@ -406,7 +426,7 @@ def pedestal(M):
     ob = c.make("대좌_중대", M["slab"], "대좌", bevel=.010); ob.matrix_world = T
 
 
-def straight(W, L, names, P, eaves):
+def straight(W, L, names, P, eaves, mat):
     """전실·비도의 평평한 벽."""
     n = len(names); w = L / n
     for i, nm in enumerate(names):
@@ -415,7 +435,8 @@ def straight(W, L, names, P, eaves):
         P["slab"].add(*W.box(h0+.003, h0+w-.003, -SLAB_T, 0, BASE_H, SLAB_TOP))
         Wi = lambda h, d, z, c=h0+w/2: W(c + h, d, z)
         P["line"].add(*tube(ansang_path(Wi, w*.90, -.012), .009, 6))
-        slab_front(P["rel"], P["line"], Wi, w, nm)
+        Wc = Wall((0, 0), W.n[:2]); Wc.p = W.p + W.t*(h0 + w/2)
+        slab_front(Wc, w, nm, mat, "전실·비도", .23 if "vajra" in nm else .17)
     if eaves:
         P["head"].add(*W.box(-L/2, L/2, -.55, .20, SLAB_TOP, SLAB_TOP+.36))
         for i in range(n):                                # 머릿돌: 안팎으로 교차해 내민다
@@ -428,15 +449,17 @@ def straight(W, L, names, P, eaves):
 
 
 def approach(M):
-    P = {k: Pile() for k in ("base", "slab", "head", "line", "rel")}
+    P = {k: Pile() for k in ("base", "slab", "head", "line")}
     yc, L = (ENT_Y + COR_Y1)/2, ENT_Y - COR_Y1
-    lay = (("king1", "king2"), ("king3", "king4"))
+    # 사진을 구하지 못한 상(지국천·다문천, 팔부신중 3구)은 다른 상을 좌우로 뒤집어 대신했다
+    lay = (("king1", "king2"), ("-king2", "-king1"))
+    gua = (("guardian7", "guardian6", "guardian3", "guardian2"), ("guardian4", "-guardian3", "-guardian7", "-guardian2"))
     ya, La = (COR_Y1 + ANT_Y1)/2, COR_Y1 - ANT_Y1
-    for s, ks, g, v in ((-1, lay[0], 1, "vajra1"), (1, lay[1], 5, "vajra2")):
-        straight(Wall((s*COR_X, yc), (-s, 0)), L - .01, ks, P, False)
-        straight(Wall((s*ANT_X, ya), (-s, 0)), La - .01, [f"guardian{g+i}" for i in range(4)], P, True)
+    for s, ks, g, v in ((-1, lay[0], gua[0], "vajra1"), (1, lay[1], gua[1], "vajra2")):
+        straight(Wall((s*COR_X, yc), (-s, 0)), L - .01, ks, P, False, M["slab"])
+        straight(Wall((s*ANT_X, ya), (-s, 0)), La - .01, g, P, True, M["slab"])
         x0, x1 = COR_X + .012, ANT_X - .012
-        straight(Wall((s*(x0+x1)/2, COR_Y1 - .012), (0, -1)), x1 - x0, [v], P, True)
+        straight(Wall((s*(x0+x1)/2, COR_Y1 - .012), (0, -1)), x1 - x0, [v], P, True, M["slab"])
         W = Wall((s*(ANT_X-.42), ANT_Y1 - .012), (0, -1))   # 전실 앞끝의 꺾인 기단석
         P["base"].add(*W.box(-.42, .42, -.42, 0, 0, BASE_H))
         # 주실 입구에서 판석이 접히는 자리
@@ -446,8 +469,7 @@ def approach(M):
         y = COR_Y1 + L*(i+.5)/3
         P["head"].add(*lattice(lambda u, v, w: ((u-.5)*2*(COR_X+.55), y+(w-.5)*(L/3-.008), SPRING-.095+.42*v), 1, 1))
     for k, nm, mt, kw in (("base", "안상석", "wall", dict(bevel=.010)), ("slab", "판석", "slab", dict(bevel=.010)),
-                          ("head", "처마돌", "wall", dict(bevel=.016)), ("line", "안상_테두리", "slab", dict(smooth=True)),
-                          ("rel", "부조", "slab", dict(smooth=True))):
+                          ("head", "처마돌", "wall", dict(bevel=.016)), ("line", "안상_테두리", "slab", dict(smooth=True))):
         if P[k].V: P[k].make("전실비도_" + nm, M[mt], "전실·비도", **kw)
     pillars(M)
 
@@ -499,14 +521,26 @@ def floors(M):
 
 
 def buddha(M):
-    f = os.path.join(ASSETS, "buddha.glb")
-    if not os.path.exists(f):
-        print("[석굴암] assets/buddha.glb 없음 → 본존 생략"); return
-    old = set(bpy.data.objects); bpy.ops.import_scene.gltf(filepath=f)
-    for ob in set(bpy.data.objects) - old:
-        if ob.type == 'MESH':
-            ob.name = "본존불"; ob.data.materials.clear(); ob.data.materials.append(M["buddha"])
-            ob.location = (0, BUD_Y, PED_H)
+    """본존불: 정면 사진에서 추정한 깊이(앞면) + 옆모습 사진에 맞춰 부풀린 뒷면을 이어 붙인 닫힌 입체."""
+    D = np.load(os.path.join(ASSETS, "buddha.npz")); n, m = D["shape"]; px = float(D["px"])
+    K = np.unpackbits(D["mask"])[:n*m].reshape(n, m).astype(bool)
+    zf, zb = [(D[k].astype(np.float32) - 5000) / 20000 for k in ("front", "back")]
+    j, i = np.meshgrid(np.arange(m), np.arange(n)); row = i * 900 / m; cx = 458 * m / 900
+    X = (j - cx) * px; seat = 792
+    up = (seat - row) * px * m / 900; low = np.clip(row - seat, 0, None) * px * m / 900
+    Z = np.where(row < seat, up, .012 - .10*low) + PED_H          # 무릎 아래 옷자락은 좌대 위에 눕힌다
+    adv = low * 1.0
+    F = np.stack([X, BUD_Y + 1.12 - zf - adv, Z], -1); B = np.stack([X, BUD_Y + 1.12 - zb - adv*.4, Z], -1)
+    q = grid_quads(n, m, K); N = n*m
+    E = np.concatenate([q[:, [a, (a+1) % 4]] for a in range(4)]); key = np.sort(E, 1); key = key[:, 0].astype(np.int64)*N + key[:, 1]
+    _, inv, cnt = np.unique(key, return_inverse=True, return_counts=True); rim = E[cnt[inv] == 1]
+    P = np.concatenate([F.reshape(-1, 3), B.reshape(-1, 3)])
+    nb = np.zeros((2*N, 3)); c = np.zeros(2*N); e2 = np.concatenate([rim, rim[:, ::-1]]); e2 = np.concatenate([e2, e2 + N])
+    for _ in range(25):                                            # 윤곽선의 계단을 다듬는다
+        nb[:] = 0; c[:] = 0; np.add.at(nb, e2[:, 0], P[e2[:, 1]]); np.add.at(c, e2[:, 0], 1); k = c > 0; P[k] = .5*P[k] + .5*nb[k]/c[k][:, None]
+    Q = np.concatenate([q, q[:, ::-1] + N, np.stack([rim[:, 1], rim[:, 0], rim[:, 0] + N, rim[:, 1] + N], -1)])
+    used, Q = np.unique(Q, return_inverse=True)
+    fast_mesh("본존불", P[used], Q.reshape(-1, 4), M["buddha"], "본존")
 
 
 # ------------------------------------------------------------------ light, camera
@@ -523,6 +557,10 @@ VIEWS = {   # 위치, 바라볼 점, 렌즈, 숨길 컬렉션
     "front":   ((0, ANT_Y1+1.0, 1.62), (0, 0, 2.55), 25, ()),
     "inside":  ((-.6, -2.75, 1.55), (.1, 1.2, 4.0), 17, ()),
     "dome":    ((0, -1.6, 1.2), (0, -.2, 9), 14, ()),
+    "buddha":  ((0, -3.05, 3.05), (0, .6, 3.12), 25, ()),
+    "face":    ((-.5, -2.4, 4.05), (.04, .6, 4.36), 58, ()),
+    "side":    ((-3.0, -1.35, 2.7), (0, .7, 3.1), 24, ()),
+    "wall":    ((1.5, -1.5, 2.3), (-2.6, 2.3, 2.75), 24, ()),
     "back":    ((0, -1.4, 3.6), (0, 3.6, 4.55), 26, ()),
     "above":   ((4.6, -15.5, 11.5), (0, -2.6, 1.9), 33, ("돔",)),
     "outside": ((7.5, -9.5, 13.0), (0, .3, 6.3), 38, ()),
@@ -531,9 +569,11 @@ VIEWS = {   # 위치, 바라볼 점, 렌즈, 숨길 컬렉션
 
 def scene_setup():
     warm = (1, .87, .70)
-    light("주광_앞", 'SPOT', (-1.0, ENT_Y-1.6, 1.0), (.1, .4, 3.2), 750, warm, .18, 70)
-    light("주실_윗빛", 'AREA', (0, -.6, 7.4), (0, .3, 0), 55, (1, .92, .82), 2.0)
-    light("뒷벽_빛", 'SPOT', (-.9, 1.9, 1.5), (0, 3.6, 4.4), 110, warm, .2, 110)
+    light("주광_앞", 'SPOT', (-2.35, -1.75, 1.0), (.15, .5, 3.35), 620, warm, .12, 85)     # 참고 사진처럼 왼쪽 아래에서 비스듬히
+    light("보조광", 'SPOT', (.9, ENT_Y-1.2, 2.2), (0, .4, 3.2), 170, (1, .93, .84), .3, 60)
+    light("비도_빛", 'AREA', (0, COR_Y1+.7, 4.6), (0, COR_Y1+.4, 0), 45, warm, .8)
+    light("주실_윗빛", 'AREA', (0, -.6, 7.4), (0, .3, 0), 70, (1, .92, .82), 2.0)
+    light("뒷벽_빛", 'SPOT', (-.9, 1.9, 1.5), (0, 3.6, 4.4), 170, warm, .2, 110)
     light("전실_빛", 'AREA', (0, ANT_Y1-2.5, 7.0), (0, COR_Y1, 1.6), 650, (1, .95, .88), 4.0)
     light("바깥_키", 'AREA', (-9, -12, 17), (0, -2, 3), 3200, (1, .96, .9), 5.0)
     w = bpy.data.worlds.new("World"); bpy.context.scene.world = w
@@ -550,8 +590,8 @@ def main():
     av = sys.argv[sys.argv.index("--")+1:] if "--" in sys.argv else []
     get = lambda k, n, d: av[av.index(k)+1:av.index(k)+1+n] if k in av else d
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    M = {"wall": granite("화강암_벽", (.50, .45, .385)), "slab": granite("화강암_판석", (.56, .51, .445), .4),
-         "floor": granite("화강암_바닥", (.30, .275, .24), .5), "buddha": granite("화강암_본존", (.66, .61, .54), .25, .6)}
+    M = {"wall": granite("화강암_벽", (.50, .45, .385), .5, 1.0, 1.5, .85), "slab": granite("화강암_판석", (.57, .52, .455), .4, .7, 1.9, .7),
+         "floor": granite("화강암_바닥", (.30, .275, .24), .5), "buddha": granite("화강암_본존", (.70, .65, .575), .18, .45, 2.6, .5)}
     for f in (rotunda, niches, halo, dome, pedestal, approach, floors, buddha): f(M)
     scene_setup()
     sc = bpy.context.scene; sc.render.engine = 'CYCLES'
