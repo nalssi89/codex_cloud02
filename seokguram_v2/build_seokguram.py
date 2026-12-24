@@ -5,7 +5,7 @@
           --out ./renders --save ./seokguram_v2.blend
 
 돌 하나하나를 실제 부재처럼 따로 만들고 모서리를 깎았다. 치수 단위는 당척(TR = 0.297 m).
-본존과 부조는 실물 사진에서 추정한 깊이(assets/*.npz)로 만든다.
+본존은 사진 10장의 다시점 복원, 부조는 패널 사진의 깊이 추정으로 만든다 (assets/*.npz).
 """
 import bpy, bmesh, math, os, sys
 import numpy as np
@@ -58,7 +58,7 @@ def obj_from(name, V, F, mat, col, smooth=False, bevel=0.0, seg=2):
 def fast_mesh(name, V, Q, mat, col):
     me = bpy.data.meshes.new(name); me.vertices.add(len(V)); me.vertices.foreach_set("co", V.astype(np.float32).ravel())
     me.loops.add(Q.size); me.loops.foreach_set("vertex_index", Q.astype(np.int32).ravel()); me.polygons.add(len(Q))
-    me.polygons.foreach_set("loop_start", np.arange(0, Q.size, 4, dtype=np.int32)); me.polygons.foreach_set("loop_total", np.full(len(Q), 4, np.int32))
+    me.polygons.foreach_set("loop_start", np.arange(0, Q.size, Q.shape[1], dtype=np.int32)); me.polygons.foreach_set("loop_total", np.full(len(Q), Q.shape[1], np.int32))
     me.polygons.foreach_set("use_smooth", np.ones(len(Q), bool)); me.update(calc_edges=True); me.materials.append(mat)
     ob = bpy.data.objects.new(name, me); coll(col).objects.link(ob); return ob
 
@@ -396,7 +396,7 @@ def dome(M):
 
 
 def pedestal(M):
-    T = Matrix.Translation((0, BUD_Y, 0)); mk = lambda *a, **k: setattr(obj_from(*a, **k), "matrix_world", T)
+    T = Matrix.Translation((0, BUD_Y, 0)) @ Matrix.Diagonal((1.115, 1.115, 1, 1)); mk = lambda *a, **k: setattr(obj_from(*a, **k), "matrix_world", T)
     def low(s, t):
         return .075*petal(((t*20/math.tau) % 1)*2-1, np.clip((s-3)/3, 0, 1)) * (s >= 3) * (s <= 6)
     # 아래에서 위로: 지대 → 복련 → 받침단
@@ -405,7 +405,7 @@ def pedestal(M):
     mk("대좌_지대", *lathe(prof, nt=256, sub=4), M["slab"], "대좌", smooth=False)
     def h_low(s, t):
         v = np.clip(1 - s/3.0, 0, 1)                    # 꽃잎 끝이 아래
-        return .085*petal(((t*24/math.tau) % 1)*2-1, v)
+        return .085*petal(((t*24/math.tau) % 1)*2-1, v) * sstep(0, .25, v)
     mk("대좌_복련", *lathe([(1.50, .27), (1.46, .36), (1.32, .45), (1.10, .52), (1.10, .56), (1.02, .565), (1.02, .60)], h_low, sub=16), M["slab"], "대좌", smooth=True)
     def h_up(s, t):
         v = np.clip((s-2)/3.0, 0, 1)
@@ -521,26 +521,20 @@ def floors(M):
 
 
 def buddha(M):
-    """본존불: 정면 사진에서 추정한 깊이(앞면) + 옆모습 사진에 맞춰 부풀린 뒷면을 이어 붙인 닫힌 입체."""
-    D = np.load(os.path.join(ASSETS, "buddha.npz")); n, m = D["shape"]; px = float(D["px"])
-    K = np.unpackbits(D["mask"])[:n*m].reshape(n, m).astype(bool)
-    zf, zb = [(D[k].astype(np.float32) - 5000) / 20000 for k in ("front", "back")]
-    j, i = np.meshgrid(np.arange(m), np.arange(n)); row = i * 900 / m; cx = 458 * m / 900
-    X = (j - cx) * px; seat = 792
-    up = (seat - row) * px * m / 900; low = np.clip(row - seat, 0, None) * px * m / 900
-    Z = np.where(row < seat, up, .012 - .10*low) + PED_H          # 무릎 아래 옷자락은 좌대 위에 눕힌다
-    adv = low * 1.0
-    F = np.stack([X, BUD_Y + 1.12 - zf - adv, Z], -1); B = np.stack([X, BUD_Y + 1.12 - zb - adv*.4, Z], -1)
-    q = grid_quads(n, m, K); N = n*m
-    E = np.concatenate([q[:, [a, (a+1) % 4]] for a in range(4)]); key = np.sort(E, 1); key = key[:, 0].astype(np.int64)*N + key[:, 1]
-    _, inv, cnt = np.unique(key, return_inverse=True, return_counts=True); rim = E[cnt[inv] == 1]
-    P = np.concatenate([F.reshape(-1, 3), B.reshape(-1, 3)])
-    nb = np.zeros((2*N, 3)); c = np.zeros(2*N); e2 = np.concatenate([rim, rim[:, ::-1]]); e2 = np.concatenate([e2, e2 + N])
-    for _ in range(25):                                            # 윤곽선의 계단을 다듬는다
-        nb[:] = 0; c[:] = 0; np.add.at(nb, e2[:, 0], P[e2[:, 1]]); np.add.at(c, e2[:, 0], 1); k = c > 0; P[k] = .5*P[k] + .5*nb[k]/c[k][:, None]
-    Q = np.concatenate([q, q[:, ::-1] + N, np.stack([rim[:, 1], rim[:, 0], rim[:, 0] + N, rim[:, 1] + N], -1)])
-    used, Q = np.unique(Q, return_inverse=True)
-    fast_mesh("본존불", P[used], Q.reshape(-1, 4), M["buddha"], "본존")
+    """본존불: 여러 각도의 사진 10장에서 카메라 위치와 깊이를 함께 풀어 복원한 메시 (tools/buddha_mv/)."""
+    D = np.load(os.path.join(ASSETS, "buddha_mesh.npz")); lo, hi, k = D["lo"], D["hi"], float(D["scale"])
+    T = Matrix.Translation((.008*k, BUD_Y - .173*k, PED_H - .002*k)) @ Matrix.Scale(k, 4)
+    for part, nm in (("body", "본존불_몸"), ("head", "본존불_머리"), ("hair", "본존불_나발")):
+        fast_mesh(nm, lo + D[part + "_v"].astype(np.float64)/65535*(hi - lo), D[part + "_f"], M["buddha"], "본존").matrix_world = T
+    V, F = lathe([(.0001, .0020), (.0012, .0017), (.0019, .0008), (.0021, 0)], nt=32, sub=4)      # 백호의 수정
+    obj_from("백호", V, F, jewel(), "본존", smooth=True).matrix_world = T @ Matrix.Translation(Vector(D["urna"].tolist())) @ Matrix.Rotation(float(D["yaw"]), 4, 'Z') @ Matrix.Rotation(math.pi/2, 4, 'X')
+
+
+def jewel():
+    m = bpy.data.materials.new("백호_수정")
+    if not m.node_tree: m.use_nodes = True
+    b = m.node_tree.nodes["Principled BSDF"]; b.inputs["Base Color"].default_value = (.95, .82, .55, 1); b.inputs["Roughness"].default_value = .05; b.inputs["Metallic"].default_value = .6
+    return m
 
 
 # ------------------------------------------------------------------ light, camera
@@ -558,8 +552,8 @@ VIEWS = {   # 위치, 바라볼 점, 렌즈, 숨길 컬렉션
     "inside":  ((-.6, -2.75, 1.55), (.1, 1.2, 4.0), 17, ()),
     "dome":    ((0, -1.6, 1.2), (0, -.2, 9), 14, ()),
     "buddha":  ((0, -3.05, 3.05), (0, .6, 3.12), 25, ()),
-    "face":    ((-.5, -2.4, 4.05), (.04, .6, 4.36), 58, ()),
-    "side":    ((-3.0, -1.35, 2.7), (0, .7, 3.1), 24, ()),
+    "face":    ((-.35, -2.5, 4.35), (.0, .5, 4.45), 62, ()),
+    "side":    ((-2.35, -2.25, 4.75), (.1, .5, 3.0), 23, ()),
     "wall":    ((1.5, -1.5, 2.3), (-2.6, 2.3, 2.75), 24, ()),
     "back":    ((0, -1.4, 3.6), (0, 3.6, 4.55), 26, ()),
     "above":   ((4.6, -15.5, 11.5), (0, -2.6, 1.9), 33, ("돔",)),
@@ -569,8 +563,8 @@ VIEWS = {   # 위치, 바라볼 점, 렌즈, 숨길 컬렉션
 
 def scene_setup():
     warm = (1, .87, .70)
-    light("주광_앞", 'SPOT', (-2.35, -1.75, 1.0), (.15, .5, 3.35), 620, warm, .12, 85)     # 참고 사진처럼 왼쪽 아래에서 비스듬히
-    light("보조광", 'SPOT', (.9, ENT_Y-1.2, 2.2), (0, .4, 3.2), 170, (1, .93, .84), .3, 60)
+    light("주광_앞", 'SPOT', (-2.0, -2.1, 4.35), (.15, .5, 3.2), 330, warm, .16, 80)     # 왼쪽 앞, 눈높이보다 위에서 부드럽게
+    light("보조광", 'SPOT', (1.0, ENT_Y-.9, 3.3), (0, .4, 3.4), 110, (1, .93, .84), .3, 60)
     light("비도_빛", 'AREA', (0, COR_Y1+.7, 4.6), (0, COR_Y1+.4, 0), 45, warm, .8)
     light("주실_윗빛", 'AREA', (0, -.6, 7.4), (0, .3, 0), 70, (1, .92, .82), 2.0)
     light("뒷벽_빛", 'SPOT', (-.9, 1.9, 1.5), (0, 3.6, 4.4), 170, warm, .2, 110)
