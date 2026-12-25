@@ -46,10 +46,10 @@ class Rel:
         L, R = .22*(1+turn*.35), .22*(1-turn*.35); pt = lambda *q: ' '.join(f'{a:.1f},{b:.1f}' for a, b in q)
         s.E(m+turn*.03*w, y+.115*h, .085*w, .055*h, base+bul*.80, .17); s.F(pt(g(0, -.10), g(turn*.02, .02), g(turn*.04, .12)), .055*w, .13, th, 0, .12)
         for sg, D in ((-1, L), (1, R)):
-            s.F(pt(g(sg*.05, -.085-.02*stern), g(sg*D*.95, -.150+.03*stern), g(sg*D*1.75, -.095)), .030*w, .055, th, .8, .15); s.F(pt(g(sg*.09, -.005), g(sg*D, -.012), g(sg*D*1.65, -.020)), .022*w, -.055, th, -.35, .12); s.E(m+sg*D*w*.98, y-.035*h, .10*w, .035*h, base+bul*.80, .045)
+            s.F(pt(g(sg*.05, -.085-.02*stern), g(sg*D*.95, -.150+.03*stern), g(sg*D*1.55, -.108)), .026*w, .042, th, .5, .30); s.F(pt(g(sg*.09, -.005), g(sg*D, -.012), g(sg*D*1.50, -.018)), .022*w, -.050, th, -.30, .25); s.E(m+sg*D*w*.98, y-.035*h, .10*w, .035*h, base+bul*.80, .045)
         s.E(m, y+.215*h, .135*w, .026*h, base+bul*.84, .06); s.E(m, y+.262*h, .115*w, .026*h, base+bul*.82, .06); s.F(pt(g(-.15, .238), g(0, .242), g(.15, .238)), .018*w, -.05, th, 0, .1); s.E(m, y+.375*h, .15*w, .07*h, base+bul*.72, .07)
         for sg in ((-1, 1) if abs(turn) < .3 else (-np.sign(turn),)):
-            ex = x+sg*(.49 if abs(turn) < .3 else .36)*w; s.E(ex, y+.02*h, .075*w, .16*h, base+(.12 if abs(turn) < .3 else .30), .12); s.F(pt((ex, y-.07*h), (ex+sg*.02*w, y+.01*h), (ex-sg*.01*w, y+.12*h)), .02*w, -.05, th, 0)
+            ex = x+sg*(.49 if abs(turn) < .3 else .455)*w; s.E(ex, y+.03*h, (.075 if abs(turn) < .3 else .055)*w, .15*h, base+(.12 if abs(turn) < .3 else .17), .11); s.F(pt((ex, y-.07*h), (ex+sg*.02*w, y+.01*h), (ex-sg*.01*w, y+.12*h)), .02*w, -.05, th, 0)
     def feet(s, *q):
         for x, y, rx, ry, r in q: s.E(x, y, rx, ry, .30, .28, r); s.E(x+np.cos(np.radians(r))*rx*.55, y+np.sin(np.radians(r))*rx*.55, rx*.40, ry*.95, .33, .24, r)
     def leaf(s, x, y, rx, ry):
