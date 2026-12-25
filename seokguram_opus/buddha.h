@@ -144,9 +144,9 @@ inline float fan(V3 p){if(p.z>.5f||p.y>-.55f||p.y<-1.85f||std::fabs(p.x)>1.25f)r
   return smax(d,-.08f-p.z,.01f);}
 inline float full(V3 p){float h=1e9f;V3 c=p-HO;if(dot(c,c)<1.1f)h=head(toHead(p))*HS;float b=body(p);float d=h<1e8f?smin(b,h,.028f):b;d=smin(d,fan(p),.012f);return d;}
 // 나발 하나: 달팽이처럼 말린 머리카락
-inline Mesh curl(float r,float phase){Mesh m;const int R=9,T=26;m.p.push_back({0,0,r*.98f});for(int i=1;i<=R;i++)for(int j=0;j<T;j++){float q=float(i)/R,t=2*PI*j/T;float sp=std::cos(t+phase+2*PI*2.05f*q);float h=.98f*std::pow(std::max(0.f,1-q*q*q),.55f)+.115f*sp*sstep(0,.25f,q)*sstep(1.05f,.8f,q);if(i==R)h=-.35f;m.p.push_back({r*q*std::cos(t),r*q*std::sin(t),r*h});}
+inline Mesh curl(float r,float phase){Mesh m;const int R=9,T=26;m.p.push_back({0,0,r*.98f});for(int i=1;i<=R;i++)for(int j=0;j<T;j++){float q=float(i)/R,t=2*PI*j/T;float sp=std::cos(t+phase+2*PI*2.05f*q);float h=.98f*std::pow(std::max(0.f,1-q*q*q),.55f)+.115f*sp*sstep(0,.25f,q)*sstep(1.05f,.8f,q);if(i==R)h=-1.5f;m.p.push_back({r*q*std::cos(t),r*q*std::sin(t),r*h});}
   for(int j=0;j<T;j++){for(uint32_t k:{0u,uint32_t(1+j),uint32_t(1+(j+1)%T)})m.f.push_back(k);for(int i=1;i<R;i++){uint32_t a=1+(i-1)*T+j,b=1+i*T+j,c=1+i*T+(j+1)%T,d=1+(i-1)*T+(j+1)%T;for(uint32_t k:{a,b,c,a,c,d})m.f.push_back(k);}}m.smoothNormals();return m;}
-inline Mesh hair(){Mesh H;vector<V3> C;const float P=.0585f;V3 ctr(0,.015f,.20f);auto hit=[&](V3 d){float a=.1f,b=.9f;for(int i=0;i<40;i++){float m=(a+b)/2;(skull(ctr+d*m)>0?b:a)=m;}return ctr+d*a;};
+inline Mesh hair(){Mesh H;vector<V3> C;const float P=.0585f;V3 ctr(0,.015f,.20f);auto hit=[&](V3 d){float a=.1f,b=.9f;for(int i=0;i<40;i++){float m=(a+b)/2;(skull(ctr+d*m)>0?b:a)=m;}for(int i=0;i<30&&head(ctr+d*a)>.001f;i++)a-=.002f;return ctr+d*a;};   // 머리선 가까이에서는 얼굴 면까지 내려앉힌다
   auto ok=[&](V3 q){return q.z>hairZ(q)-.004f&&!(ears(q)<.012f);};
   // 머리선 첫 줄
   {vector<V3> L;for(int i=0;i<=1440;i++){float a=(-180+i*.25f)*PI/180;V3 best;float bz=1e9f;for(int k=0;k<200;k++){float t=k*.0125f;V3 d(std::sin(t)*std::sin(a),-std::sin(t)*std::cos(a),std::cos(t));if(t>2.6f)break;V3 q=hit(d);float e=std::fabs(q.z-hairZ(q)-.014f);if(e<bz){bz=e;best=q;}}L.push_back(best);}
