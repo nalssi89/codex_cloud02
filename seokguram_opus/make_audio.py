@@ -28,5 +28,5 @@ for at, k, p in ((15.6, 2, -.4), (16.9, 4, .3), (18.3, 3, -.2), (19.7, 5, .4), (
     q = np.arange(int(3.5*SR))/SR; f = pent[k]; add((np.sin(2*np.pi*f*q)+.35*np.sin(2*np.pi*f*2.01*q)*np.exp(-q*2)+.12*np.sin(2*np.pi*f*3.02*q)*np.exp(-q*4))*np.exp(-q*1.25)*(1-np.exp(-q*60)), at, p, .045)
 m = int(3.2*SR); q = np.arange(m)/SR; wet = np.zeros_like(mix)  # 석실의 울림
 for c in (0, 1): ir = lowpass(g.normal(size=m), 2200)*np.exp(-q*2.3); ir /= np.sqrt((ir**2).sum()); L = 1 << (n+m).bit_length(); wet[:, c] = np.fft.irfft(np.fft.rfft(mix[:, c], L)*np.fft.rfft(ir, L), L)[:n]
-o = mix + .38*wet; o = np.tanh(o/np.abs(o).max()*1.5)/np.tanh(1.5)*.86; o *= np.clip((T-t)/1.2, 0, 1)[:, None]
+o = mix + .38*wet; o = np.tanh(o/np.abs(o).max()*1.5)/np.tanh(1.5)*.56; o *= np.clip((T-t)/1.2, 0, 1)[:, None]
 with wave.open(sys.argv[1], 'wb') as f: f.setnchannels(2); f.setsampwidth(2); f.setframerate(SR); f.writeframes((o*32767).astype('<i2').tobytes())
