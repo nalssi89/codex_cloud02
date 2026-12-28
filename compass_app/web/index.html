@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8">
+<title>계절 나침반</title>
+<meta name="claude:search" content="한국 62개 지점의 다음 달 기온과 1~3개월 뒤 기상가뭄 확률을 한 화면에서 보는 앱. 3D 지도에서 물기둥이 가뭄선 고리를 넘는지 보고, 지점을 고르면 기온 나침반과 과거 해별 빗물 비교, 35년 검증 성적이 나온다. seasonal outlook, SPI6 drought forecast, 3D map.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#17150c);--ink:light-dark(#17150c,#faf5e2);--mut:light-dark(#5d5844,#bdb596);--line:light-dark(#e3dec9,#39341f);--soft:light-dark(#f6f1dc,#262214);--field:light-dark(#ffd02e,#2f2807);--land:light-dark(#f7ecc6,#8b7c45);--sheet:light-dark(#17150c,#fff3c0);--water:light-dark(#1557d6,#5b95ff);--mid:light-dark(#a32a86,#e07ac8);--dry:light-dark(#d4231c,#ff6a5c);--pale:light-dark(#8fb4f3,#33538f);--on:light-dark(#17150c,#ffd02e);--off:light-dark(#fff,#17150c);--chip:light-dark(#fff0b0,#4a4013)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Apple SD Gothic Neo",Pretendard,"Noto Sans KR",system-ui,sans-serif;overflow-x:clip;word-break:keep-all;overflow-wrap:anywhere}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(30px,8.2vw,46px);line-height:1.1;font-weight:800;letter-spacing:-.02em;text-wrap:balance}
+h2{font-size:24px;line-height:1.25;font-weight:800;letter-spacing:-.01em}h3{font-size:18px}
+button,select{font:inherit;color:inherit;min-height:44px;border-radius:10px;border:0;cursor:pointer}
+:focus-visible{outline:3px solid var(--water);outline-offset:2px}
+.w{max-width:760px;margin:auto;padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right))}
+#top{background:var(--field);padding-top:env(safe-area-inset-top,0)}
+#bar{display:flex;justify-content:space-between;align-items:center;gap:12px;padding-block:10px 6px;font-weight:700}
+#sel{background:var(--chip);padding:0 12px;font-weight:700;max-width:50%}
+#find{margin-top:6px;font-size:16px;line-height:1.5;min-height:48px}
+.seg{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:12px}.seg button{background:var(--chip);line-height:1.2;padding:7px 2px;font-size:15px;font-weight:700}.seg small{display:block;font-size:13px;font-weight:500}
+[aria-pressed=true]{background:var(--on)!important;color:var(--off)}
+#stage{position:relative;height:min(52svh,520px);min-height:330px;touch-action:pan-y;cursor:pointer;overflow:hidden;user-select:none;-webkit-user-select:none}
+#stage canvas{position:absolute;inset:0;width:100%!important;height:100%!important;display:block}#stage svg{width:100%;height:100%}
+.lab{position:absolute;left:0;top:0;font-size:13px;font-weight:700;line-height:1.05;text-align:center;white-space:nowrap;pointer-events:none;background:var(--bg);border-radius:7px;padding:3px 6px}.lab b{display:block;font-size:16px;font-variant-numeric:tabular-nums}.lab.on{background:var(--on);color:var(--off)}
+#regs{display:grid;grid-template-columns:repeat(6,1fr);gap:5px}#regs button{background:var(--chip);padding:0;font-size:15px}
+#key{font-size:14px;padding-block:10px 18px}#key i{display:inline-block;width:11px;height:11px;border-radius:3px;margin:0 4px 0 0}#key span{margin-right:12px;white-space:nowrap}
+section{padding-block:30px;border-top:1px solid var(--line)}section>p{margin-top:8px;color:var(--mut)}main section:first-child{border:0}
+#dial{display:block;width:100%;max-width:440px;margin:10px auto 0}svg text{fill:var(--ink);font-family:inherit}
+.big{font-size:20px;font-weight:800;color:var(--ink)!important}
+.ld{margin-top:22px}.ld .p{float:right;font-size:26px;font-weight:800;line-height:1.1;font-variant-numeric:tabular-nums}.ld svg{display:block;width:100%;height:92px;margin-top:4px}
+.s{font-size:14px;color:var(--mut)}
+.sk{display:grid;grid-template-columns:104px 1fr 52px;gap:6px 10px;align-items:center;margin-top:14px;font-variant-numeric:tabular-nums}.sk div{height:16px;background:var(--soft);border-radius:4px}.sk i{display:block;height:100%;background:var(--water);border-radius:4px}.sk b{text-align:right}
+#rel{display:block;width:100%;height:300px;margin-top:10px}
+a{color:var(--water)}ul{padding-left:20px;margin:10px 0 0}li{margin:6px 0}
+#warn{background:var(--dry);color:light-dark(#fff,#17150c);padding:12px 0;font-weight:700}[hidden]{display:none!important}
+</style></head><body>
+<div id="top"><div id="warn" role="alert" hidden><div class="w"></div></div>
+<div class="w"><div id="bar"><span>계절 나침반</span><select id="sel" aria-label="지점 고르기"></select></div>
+<h1 id="h">계절 나침반</h1><p id="find">자료를 불러오고 있습니다.</p>
+<div class="seg" id="tabs" role="group" aria-label="볼 내용"></div></div>
+<div id="stage" role="img" aria-label="지점별 3D 지도. 위의 지점 고르기에서도 같은 값을 볼 수 있습니다."></div>
+<div class="w"><div id="regs" role="group" aria-label="지도 지역"></div><p id="key"></p></div></div>
+<main class="w" id="main" hidden>
+<section id="tsec"><h2 id="th"></h2><svg id="dial" viewBox="0 0 440 236" role="img"></svg><p class="big" id="tb"></p><p id="tt"></p></section>
+<section><h2 id="dh"></h2><p id="dt"></p><div id="lds"></div></section>
+<section><h2>가뭄이 풀려 보이는 까닭</h2><p id="why"></p></section>
+<section><h2>지금까지 얼마나 맞았나</h2><h3 style="margin-top:16px">가뭄 확률</h3><p id="vd" class="s"></p><svg id="rel" role="img"></svg><div class="sk" id="dsk"></div><p class="s" id="vd2" style="margin-top:10px"></p>
+<div id="tver"><h3 style="margin-top:26px">다음 달 기온</h3><p id="vt" class="s"></p><div class="sk" id="tsk"></div><p class="s" id="vt2" style="margin-top:10px"></p></div></section>
+<section><h2>자료와 한계</h2><ul id="src"></ul></section>
+</main>
+<script type="module">
+const $=i=>document.getElementById(i),E=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt()+';'),calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const mi=x=>String(x).replace('-','−'),C=x=>mi(x.toFixed(1))+'℃',sg=x=>(x>0?'+':'')+mi(x.toFixed(1)),pc=x=>Math.round(x*100)+'%';
+const dm=s=>{const[,m,d]=s.split('-').map(Number);return`${m}월 ${d}일`},mo=s=>+s.split('-')[1]+'월';
+// 과거 해가 35개 안팎이므로 0이나 전부인 경우 확률을 0%나 100%로 쓰지 않는다
+const pr=l=>l.k===0?`${Math.ceil(100/l.n)}% 미만`:l.k===l.n?`${Math.floor(100-100/l.n)}% 이상`:pc(l.k/l.n),sp=l=>l.k===0?`<${Math.ceil(100/l.n)}`:l.k===l.n?`>${Math.floor(100-100/l.n)}`:String(Math.round(l.k/l.n*100));
+const REG={전국:null,수도권:[108,112,119,201,202,203],강원:[90,95,100,101,105,114,211,212,216],충청:[127,129,131,133,135,221,226,232,235,236,238],전라:[140,146,156,165,168,170,243,244,245,247,248,260,261,262],경상:[130,136,138,143,152,155,159,162,192,271,272,273,277,278,279,281,284,285,288,289,294,295]},CITY=[108,105,133,156,143,159,90,146,138,192,165,130,101];
+const col=n=>{const e=document.createElement('i');e.style.color=`var(--${n})`;document.body.append(e);const c=getComputedStyle(e).color;e.remove();const x=document.createElement('canvas').getContext('2d',{willReadFrequently:true});x.fillStyle=c;x.fillRect(0,0,1,1);return[...x.getImageData(0,0,1,1).data].slice(0,3).map(v=>v/255)};
+let D,T,S={v:1,s:0,r:'전국'},view=null,map=null;
+const isT=()=>S.v===0,lead=k=>D.st[k].L[S.v-1],P=k=>isT()?D.temp.by[D.st[k].id].p[2]:lead(k).k/lead(k).n,tone=k=>{const p=P(k);return isT()?(p<1/3?'water':p<.5?'mid':'dry'):(p<.1?'water':p<.5?'mid':'dry')};
+function fail(t){$('warn').hidden=false;$('warn').firstElementChild.textContent=t}
+async function load(){
+  try{const g=async u=>{const r=await fetch(u);if(!r.ok)throw Error(r.status);return r.json()};[D,T]=await Promise.all([g('data.json'),g('terrain.json').catch(()=>null)])}
+  catch(e){fail('자료를 불러오지 못했습니다. 연결을 확인하고 다시 열어 주세요.');$('find').textContent='지금 보여 드릴 수 있는 자료가 없습니다.';$('stage').hidden=true;return}
+  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul'}).format(new Date()),old=(Date.parse(today)-Date.parse(D.obs_to))/864e5;
+  if(old>4)fail(`${dm(D.obs_to)}까지의 관측으로 만든 자료입니다. ${Math.round(old)}일이 지나 지금과 다를 수 있습니다.`);
+  if(D.temp&&D.temp.month<=today.slice(0,7))D.temp=null;
+  S.v=D.temp?0:1;$('tsec').hidden=$('tver').hidden=!D.temp;
+  let sv;try{sv=localStorage.getItem('compass-stn')}catch{}
+  S.s=Math.max(0,D.st.findIndex(x=>String(x.id)===(sv||'108')));
+  $('sel').innerHTML=D.st.map((x,k)=>[x.n,k]).sort((a,b)=>a[0].localeCompare(b[0],'ko')).map(([n,k])=>`<option value="${k}">${E(n)}</option>`).join('');
+  $('sel').onchange=e=>pick(+e.target.value);
+  $('tabs').innerHTML=[D.temp&&[0,mo(D.temp.month),'기온'],...D.leads.map((l,i)=>[i+1,mo(l.end)+' 말','가뭄'])].filter(Boolean).map(([v,a,b])=>`<button data-v="${v}">${a}<small>${b}</small></button>`).join('');if(!D.temp)$('tabs').style.gridTemplateColumns='repeat(3,1fr)';
+  $('regs').innerHTML=Object.keys(REG).map(x=>`<button data-r="${x}">${x}</button>`).join('');
+  $('main').hidden=false;fixed();draw();
+  try{if(!T)throw Error('지형 없음');view=await scene()}catch(e){console.warn('3D 대신 평면 지도',e.message);flat()}
+  window.__view=view;draw()}
+function pick(k){S.s=k;try{localStorage.setItem('compass-stn',D.st[k].id)}catch{}if(REG[S.r]&&!REG[S.r].includes(D.st[k].id))S.r='전국';draw()}
+$('tabs').onclick=e=>{const b=e.target.closest('button');if(b){S.v=+b.dataset.v;draw()}};
+$('regs').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.r=b.dataset.r;const q=REG[S.r];if(q&&!q.includes(D.st[S.s].id))S.s=D.st.map((_,k)=>k).filter(k=>q.includes(D.st[k].id)).sort((a,b)=>P(b)-P(a))[0];draw()};
+function draw(){
+  for(const b of $('tabs').children)b.setAttribute('aria-pressed',+b.dataset.v===S.v);for(const b of $('regs').children)b.setAttribute('aria-pressed',b.dataset.r===S.r);
+  const s=D.st[S.s];$('sel').value=S.s;const dot=(c,t)=>`<span><i style="background:var(--${c})"></i>${t}</span>`;
+  if(isT()){const t=D.temp.by['전국'],i=t.p.indexOf(Math.max(...t.p)),m=mo(D.temp.month);
+    $('h').textContent=t.p[i]<.4?`${m} 기온은 어느 쪽도 뚜렷하지 않습니다`:`${m}은 평년${['보다 추울','과 비슷할','보다 따뜻할'][i]} 확률이 ${pc(t.p[i])}입니다`;
+    $('find').textContent=`전국 평균 ${C(t.mu)} 예상, 평년은 ${C(t.norm)}입니다. ${s.n}은 ${C(D.temp.by[s.id].mu)}입니다.`.replace(/(\S)은 (−?[\d.]+℃입니다\.)$/,(_,a,b)=>a+(((a.charCodeAt()-44032)%28)?'은 ':'는 ')+b);
+    $('key').innerHTML=dot('water','33% 미만')+dot('mid','33~50%')+dot('dry','50% 이상')+`<br>기둥과 숫자는 평년보다 따뜻할 확률(%)입니다. 고리는 아무 정보가 없을 때의 33%이고, 고리 위로 올라갈수록 따뜻한 쪽으로 기웁니다.`}
+  else{const n=D.st.filter((_,k)=>P(k)>=.5).length,l=lead(S.s),m=mo(D.leads[S.v-1].end);
+    const hi=D.st.map((x,k)=>[x.n,P(k)]).filter(q=>q[1]>=.1).sort((a,b)=>b[1]-a[1]),nm=hi.slice(0,3).map(q=>q[0]).join(', ');
+    $('h').textContent=n?`${m} 말 가뭄이 유력한 곳은 ${n}곳입니다`:`${m} 말 가뭄이 유력한 곳은 없습니다`;
+    $('find').textContent=(n?`${D.st.length}곳 중 확률이 절반을 넘는 곳입니다. ${nm} 순으로 높습니다.`:hi.length?`확률이 절반을 넘는 곳이 없습니다. 가장 높은 곳은 ${hi[0][0]} ${pc(hi[0][1])}입니다.`:`${D.st.length}곳 모두 10%에 못 미칩니다.`)+` ${s.n}: ${pr(l)}.`;
+    $('key').innerHTML=dot('water','10% 미만')+dot('mid','10~50%')+dot('dry','50% 이상')+`<br>진한 기둥은 이미 내린 비, 옅은 기둥은 그때까지 보통 더 오는 비입니다. 고리가 가뭄선이라 기둥이 고리에 못 미치면 가뭄입니다. 숫자는 가뭄 확률(%)입니다.`}
+  if(D.temp)dial(s);
+  $('dh').textContent=`${s.n}, 가뭄선까지 비가 얼마나 남았나`;
+  $('dt').textContent=`점 하나가 과거의 한 해입니다. 이미 내린 비에 그해 같은 기간의 비를 더했을 때 어디에 닿는지 보여 줍니다. 비 예보는 넣지 않았습니다.`;
+  $('lds').innerHTML=s.L.map((l,i)=>{const need=l.th-l.b;return`<div class="ld"><span class="p" style="color:var(--${l.k/l.n<.1?'water':l.k/l.n<.5?'mid':'dry'})">${E(pr(l))}</span><h3>${dm(D.leads[i].end)}</h3><svg data-i="${i}" role="img" aria-label="${l.n}년 중 ${l.k}년이 가뭄선 아래"></svg><p class="s">${need>0?`가뭄을 벗어나려면 ${Math.ceil(need)}mm가 더 와야 합니다. ${l.k===l.n?`과거 ${l.n}년 동안 같은 기간에 그만큼 온 해는 없었습니다.`:`과거 ${l.n}년 중 ${l.n-l.k}년은 그만큼 왔습니다.`}`:`이미 내린 비만으로 가뭄선을 ${Math.floor(-need)}mm 넘었습니다.`}</p></div>`}).join('');beads();
+  const w=s.spi;$('why').textContent=`가뭄 여부는 최근 6개월 비로 정합니다. ${dm(D.leads[0].end)}에는 ${dm(D.leads[0].frm)}부터, ${dm(D.leads[2].end)}에는 ${dm(D.leads[2].frm)}부터의 비를 셉니다. 마른 달이 계산에서 빠지면 비가 많이 오지 않아도 확률이 내려갑니다. 그러니 낮아진 확률을 비가 온다는 예보로 읽지 마세요. ${s.n}의 지금 6개월 강수량은 ${Math.round(s.r6)}mm로 평년 중앙값의 ${Math.round(s.r6/s.m6*100)}%, 표준강수지수는 ${mi(w.toFixed(2))}입니다(${w<=-2?'심한 가뭄':w<=-1.5?'보통 가뭄':w<=-1?'약한 가뭄':'가뭄 아님'} 수준).`;
+  view?.set()}
+function dial(s){const t=D.temp.by[s.id],[b,n,a]=t.p,cx=220,cy=212,R=150,r=92,pt=(q,z)=>[cx-Math.cos(q*Math.PI)*z,cy-Math.sin(q*Math.PI)*z],arc=(p,q,c)=>{const g=.004,A=pt(p+g,R),B=pt(q-g,R),G=pt(q-g,r),H=pt(p+g,r);return`<path d="M${A}A${R},${R} 0 0 1 ${B}L${G}A${r},${r} 0 0 0 ${H}Z" fill="var(--${c})"/>`};
+  // 세 부채꼴의 넓이가 확률이고, 바늘은 예상 기온이 세 구간 어디에 놓이는지(예측분포의 중앙)를 가리킨다
+  const L=(p,q,z)=>{const[x,y]=pt((p+q)/2,R+14),h=(p+q)/2;return`<text x="${x}" y="${y}" font-size="15" text-anchor="${h<.4?'end':h>.6?'start':'middle'}"><tspan font-weight="800" font-size="19">${pc(q-p)}</tspan><tspan x="${x}" dy="${h<.4||h>.6?18:-20}">${z}</tspan></text>`},N=pt(.5,R-12),l1=pt(.5-.025,20),l2=pt(.5+.025,20);
+  $('dial').innerHTML=arc(0,b,'water')+arc(b,b+n,'pale')+arc(b+n,1,'dry')+L(0,b,'추움')+L(b,b+n,'비슷')+L(b+n,1,'따뜻')+`<path d="M${N}L${cx+9},${cy}L${cx-9},${cy}Z" fill="var(--ink)"/><circle cx="${cx}" cy="${cy}" r="13" fill="var(--ink)"/>`;
+  $('dial').setAttribute('aria-label',`평년보다 추울 확률 ${pc(b)}, 비슷할 확률 ${pc(n)}, 따뜻할 확률 ${pc(a)}`);
+  $('th').textContent=`${s.n}, ${mo(D.temp.month)} 기온`;$('tb').textContent=`예상 ${C(t.mu)}, 평년보다 ${Math.abs(t.mu-t.norm)<.05?'차이 없음':sg(t.mu-t.norm)+'℃'}`;
+  $('tt').textContent=`바늘은 가장 가운데 예상입니다. 열 번 중 여덟 번은 ${mi((t.mu-1.2816*t.sd).toFixed(1))}~${C(t.mu+1.2816*t.sd)} 안에 들 것으로 봅니다. 평년 ${C(t.norm)}(1991~2020년), 비슷한 범위는 ${mi(t.lo)}~${C(t.hi)}입니다. 온난화 추세만 따르면 ${C(t.trend)}입니다.`}
+function beads(){const s=D.st[S.s];for(const v of document.querySelectorAll('#lds svg')){const i=+v.dataset.i,l=s.L[i],W=v.clientWidth;if(!W)continue;const f=l.f.map((x,j)=>[x,D.leads[i].ys[j]]).filter(q=>q[0]!=null),mx=Math.max(l.th*1.25,...f.map(q=>l.b+q[0])),X=x=>2+x/mx*(W-12),row=[],o=[];
+  f.sort((a,b)=>a[0]-b[0]).forEach(([x,y])=>{const c=X(l.b+x);let r=0;while(row[r]!=null&&c-row[r]<8.5)r++;if(r>4)r=4;row[r]=c;o.push(`<circle cx="${c}" cy="${62-r*8.5}" r="3.8" fill="var(--${l.b+x<=l.th?'dry':'water'})"><title>${y}년 ${Math.round(l.b+x)}mm</title></circle>`)});
+  const t=X(l.th),e=t>W*.62;v.innerHTML=`<rect x="0" y="69" width="${X(l.b)}" height="9" rx="3" fill="var(--water)"/><line x1="${t}" x2="${t}" y1="4" y2="80" stroke="var(--ink)" stroke-width="2"/><text x="${t+(e?-6:6)}" y="14" font-size="13" font-weight="700" text-anchor="${e?'end':'start'}">가뭄선 ${Math.round(l.th)}mm</text><text x="0" y="91" font-size="13">${dm(D.leads[i].frm)}부터 내린 비 ${Math.round(l.b)}mm</text>${o.join('')}`}}
+function rel(){const v=$('rel'),W=v.clientWidth,H=300,L=44,B=40,X=p=>L+p*(W-L-10),Y=p=>H-B-p*(H-B-12),K=['water','mid','dry'];if(!W)return;
+  v.innerHTML=[0,.5,1].map(p=>`<text x="${X(p)}" y="${H-B+18}" font-size="13" text-anchor="${p===1?'end':'middle'}">${p*100}%</text><text x="${L-8}" y="${Y(p)+4}" font-size="13" text-anchor="end">${p*100}%</text><line x1="${L}" x2="${W-10}" y1="${Y(p)}" y2="${Y(p)}" stroke="var(--line)"/>`).join('')+`<line x1="${X(0)}" y1="${Y(0)}" x2="${X(1)}" y2="${Y(1)}" stroke="var(--mut)" stroke-dasharray="4 4"/><text x="${(L+W)/2}" y="${H-4}" font-size="13" text-anchor="middle">예보한 확률</text><text x="${L+6}" y="${Y(1)+16}" font-size="13">실제로 가뭄이던 비율</text>`+[1,2,3].map(k=>{const q=D.ver.rel[k];return`<polyline fill="none" stroke="var(--${K[k-1]})" stroke-width="2" points="${q.map(a=>X(a[0])+','+Y(a[1])).join(' ')}"/>`+q.map(a=>`<circle cx="${X(a[0])}" cy="${Y(a[1])}" r="5" fill="var(--${K[k-1]})"><title>예보 ${pc(a[0])}, 실제 ${pc(a[1])}, ${a[2]}건</title></circle>`).join('')}).join('')+[1,2,3].map((k,i)=>`<circle cx="${W-92}" cy="${Y(0)-62+i*20}" r="5" fill="var(--${K[i]})"/><text x="${W-82}" y="${Y(0)-57+i*20}" font-size="13">${k}개월 뒤</text>`).join('')}
+const bar=(n,x)=>`<span>${n}</span><div><i style="width:${Math.max(x,0)*100}%"></i></div><b>${mi(Math.round(x*100))}%</b>`,cr=c=>c.map(x=>mi(Math.round(x*100))).join('~')+'%';
+function fixed(){const v=D.ver,h=(r,k)=>r[k].filter(a=>a[0]>.7&&a[0]<.9)[0];
+  $('vd').textContent=`1992년부터 올해까지 매달 네 번씩 같은 방법으로 예보한 셈 치고 ${Math.round(v.n/1e4)}만 건을 관측과 맞춰 봤습니다. 점이 점선에 붙을수록 확률을 믿을 수 있습니다.`;
+  $('dsk').innerHTML=v.all.map((x,i)=>bar(`${i+1}개월 뒤`,x.bss)).join('');
+  const q=h(v.rel5,3)||h(v.rel5,2);$('vd2').textContent=`막대는 평소 빈도만 말하는 예보보다 오차가 얼마나 작은지입니다. 최근 5년여(2021년 이후)만 보면 ${v.recent.map(x=>Math.round(x.bss*100)+'%').join(', ')}로 낮고, 80% 안팎으로 예보한 경우 실제 가뭄은 ${pc(q[1])}여서 높은 확률은 조금 깎아 보는 편이 안전합니다. 이 예측력은 앞으로 올 비를 맞힌 것이 아니라 이미 내린 비를 아는 데서 나옵니다.`;
+  const t=v.temp;if(D.temp&&t){$('vt').textContent=`${t.years[0]}년부터 ${t.years[1]}년까지 ${t.n}달을, 그때까지의 자료만으로 예보한 셈 치고 채점했습니다. 막대는 과거 평균만 말하는 예보보다 오차가 얼마나 작은지입니다.`;
+    $('tsk').innerHTML=bar('온난화 추세만',t.trend_vs_clim.skill)+bar('추세+계절예측',t.both_vs_clim.skill);
+    const g=t.both_vs_trend;$('vt2').textContent=`계절예측을 더해 온난화 추세만 따르는 예보보다 더 줄인 오차는 ${mi(Math.round(g.skill*100))}%이고 95% 범위는 ${cr(g.ci)}입니다. ${g.ci[0]>0?'추세를 넘어선 정보가 있다고 볼 수 있습니다.':'0%가 범위에 들어 있어, 추세를 넘어선 정보가 있다고 단정할 수 없습니다.'} 전국 평균기온의 평균 오차는 ${t.mae.both}℃였습니다.${t.station?` 지점별 예보는 과거 평균보다 ${mi(Math.round(t.station.vs_clim.skill*100))}%, 추세보다 ${mi(Math.round(t.station.vs_trend.skill*100))}% 나았습니다. 이웃한 지점 사이의 몇 %p 차이에는 큰 뜻이 없습니다.`:''}`}
+  const NM={ecmwf:'유럽중기예보센터',meteo_france:'프랑스기상청',cmcc:'이탈리아 CMCC',dwd:'독일기상청',eccc:'캐나다기상청',ncep:'미국 NCEP',ukmo:'영국기상청'},T0=D.temp;
+  $('src').innerHTML=(T0?`<li>기온: 코페르니쿠스 기후변화서비스(C3S)의 ${T0.init.slice(0,4)}년 ${mo(T0.init)} 발표 계절예측. ${Object.entries(T0.centres).map(([k,x])=>`${E(NM[k]||k)} ${sg(x)}℃`).join(', ')} (각 기관의 1993년 이후 자기 평균과 비교한 값)</li>`:'<li>다음 달 기온은 쓸 수 있는 새 계절예측이 없어 비워 두었습니다.</li>')+`<li>비와 기온 관측: 기상청 지상관측 ${D.st.length}개 지점, ${dm(D.obs_to)}까지</li><li>가뭄 기준: 6개월 표준강수지수(SPI6) −1.0 이하. 기상청의 약한 가뭄에 해당하는 값이고, 기준 기간은 1991~2020년입니다. 기상청은 시·군별로 판정하므로 지점값과 다를 수 있습니다.</li><li>계절예측의 강수는 쓰지 않았습니다. 2011년 이후로 시험해 보니 1~3개월 뒤 월강수량의 오차를 2~4% 줄이는 데 그쳤습니다.</li><li>제주도와 울릉도는 검증 자료에 없어 넣지 못했습니다.</li><li>지형: SRTM·GMTED2010(미국 지질조사국), ETOPO1(NOAA). 높이는 과장했습니다.</li><li>기상청 공식 전망이 아닙니다. 공식 자료는 <a href="https://www.weather.go.kr">기상청 날씨누리</a>의 3개월전망과 기상가뭄전망에서 확인하세요.</li>`}
+new ResizeObserver(()=>{if(D){beads();rel()}}).observe($('main'));
+// 지도: 누르면 가까운 지점을 고르고, 옆으로 밀면 돌려 본다. 위아래 밀기는 화면 넘기기로 남긴다
+let down=null;const st0=$('stage');
+st0.onpointerdown=e=>{down=[e.clientX,e.clientY,view?.yaw??0,0];try{st0.setPointerCapture(e.pointerId)}catch{}};
+st0.onpointermove=e=>{if(!down||!view?.turn)return;const d=e.clientX-down[0];if(Math.abs(d)>8)down[3]=1;if(down[3])view.turn(down[2]-d*.006)};
+st0.onpointerup=e=>{if(down&&view&&!down[3]&&Math.hypot(e.clientX-down[0],e.clientY-down[1])<12){const q=st0.getBoundingClientRect();let m=1e9,k=-1;D.st.forEach((s,i)=>{if(REG[S.r]&&!REG[S.r].includes(s.id))return;const[x,y]=view.at(i),d=Math.hypot(x-e.clientX+q.left,y-e.clientY+q.top);if(d<m){m=d;k=i}});if(k>=0)pick(k)}down=null};st0.onpointercancel=()=>down=null;
+function flat(){const s=$('stage'),at=k=>{const w=s.clientWidth,H=s.clientHeight,z=Math.min(w/3.4,H/4.9),x=D.st[k];return[w/2+(x.lo-127.75)*.81*z,H/2+(36.3-x.la)*z]};view={at,set(){s.innerHTML=`<svg aria-hidden="true">${D.st.map((_,k)=>{const[X,Y]=at(k);return`<circle cx="${X}" cy="${Y}" r="${6+P(k)*10}" fill="var(--${tone(k)})" stroke="var(--ink)" stroke-width="${k===S.s?3:0}"/>`}).join('')}</svg><span class="lab" style="left:16px;top:8px">이 기기에서는 평면 지도로 보여 드립니다</span>`}}}
+async function scene(){
+  const G=await import('./three.webgpu.min.js'),st=$('stage'),R=new G.WebGPURenderer({antialias:true,alpha:true});await R.init();R.setPixelRatio(Math.min(devicePixelRatio,2));R.setClearColor(0,0);st.appendChild(R.domElement);
+  R.shadowMap.enabled=true;R.shadowMap.type=G.PCFSoftShadowMap;
+  const sc=new G.Scene(),cam=new G.PerspectiveCamera(24,1,.1,80),X=o=>(o-127.75)*.81,Z=a=>36-a,U=1/6500,N=D.st.length,H0=.46;
+  const cc=n=>new G.Color().setRGB(...col(n),G.SRGBColorSpace);
+  sc.add(new G.HemisphereLight(0xffffff,0xc9b98a,2.1));const sun=new G.DirectionalLight(0xffffff,2.1);sun.position.set(-5,8,-3);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);Object.assign(sun.shadow.camera,{left:-4,right:4,top:4,bottom:-4,near:1,far:20});sun.shadow.normalBias=.02;sc.add(sun);
+  const b=Uint8Array.from(atob(T.h),c=>c.charCodeAt()),H=new Int16Array(b.buffer),{nx,ny}=T,pos=new Float32Array(nx*ny*3),fl=new Float32Array(nx*ny*3),ix=[],la=j=>T.la[0]+(T.la[1]-T.la[0])*j/(ny-1),lo=i=>T.lo[0]+(T.lo[1]-T.lo[0])*i/(nx-1);
+  for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){const k=j*nx+i,h=H[k];pos.set([X(lo(i)),h<0?-.05:.01+h*U,Z(la(j))],k*3);fl.set([X(lo(i)),0,Z(la(j))],k*3);if(i<nx-1&&j<ny-1&&la(j)>33.95&&Math.max(h,H[k+1],H[k+nx],H[k+nx+1])>=0)ix.push(k,k+nx,k+1,k+1,k+nx,k+nx+1)}
+  const geo=(p)=>{const g=new G.BufferGeometry();g.setAttribute('position',new G.BufferAttribute(p,3));g.setIndex(ix);g.computeVertexNormals();return g};
+  const land=new G.Mesh(geo(pos),new G.MeshStandardMaterial({roughness:1}));land.receiveShadow=true;sc.add(land);
+  const base=D.st.map(s=>{const i=Math.round((s.lo-T.lo[0])/(T.lo[1]-T.lo[0])*(nx-1)),j=Math.round((s.la-T.la[0])/(T.la[1]-T.la[0])*(ny-1));return new G.Vector3(X(s.lo),.01+Math.max(H[j*nx+i]||0,0)*U,Z(s.la))});
+  const cyl=new G.CylinderGeometry(.052,.052,1,20);cyl.translate(0,.5,0);
+  const A=new G.InstancedMesh(cyl,new G.MeshStandardMaterial({roughness:.35}),N),B=new G.InstancedMesh(cyl,new G.MeshStandardMaterial({roughness:.4}),N);for(const m of[A,B]){m.frustumCulled=false;m.castShadow=true;sc.add(m)}
+  // 가뭄선(기온 탭에서는 33%선): 지점마다 같은 높이에 뜬 검은 고리. 기둥이 고리를 못 채우면 그만큼 비가 모자란다
+  const hoop=new G.InstancedMesh(new G.TorusGeometry(.07,.014,8,28),new G.MeshBasicMaterial(),N),gap=new G.InstancedMesh(cyl,new G.MeshBasicMaterial({transparent:true,opacity:.28,depthWrite:false}),N);hoop.frustumCulled=gap.frustumCulled=false;gap.renderOrder=2;sc.add(hoop,gap);
+  const tilt90=new G.Matrix4().makeRotationX(Math.PI/2);base.forEach((v,k)=>hoop.setMatrixAt(k,new G.Matrix4().makeTranslation(v.x,H0,v.z).multiply(tilt90)));
+  const ring=new G.Mesh(new G.TorusGeometry(.105,.018,8,40),new G.MeshBasicMaterial());ring.rotation.x=Math.PI/2;sc.add(ring);
+  let CO;const paint=()=>{CO=Object.fromEntries(['water','mid','dry'].map(n=>[n,cc(n)]));land.material.color=cc('land');hoop.material.color=cc('sheet');gap.material.color=cc('sheet');ring.material.color=cc('ink');CO.bg=cc('bg')};
+  const goal={x:0,z:0,r:12,h:.35},now={...goal},tilt=.86;let first=true,raf=0,t0=0,want=.28,h0=new Float32Array(N*2),h1=new Float32Array(N*2),hh=new Float32Array(N*2);const api={yaw:calm?.28:.75};
+  const aim=()=>{const k=REG[S.r],p=base.filter((_,i)=>!k||k.includes(D.st[i].id)),xs=p.map(v=>v.x),zs=p.map(v=>v.z),x0=Math.min(...xs),x1=Math.max(...xs),z0=Math.min(...zs),z1=Math.max(...zs),t=2*Math.tan(12*Math.PI/180);goal.x=(x0+x1)/2;goal.z=(z0+z1)/2+.05;goal.r=Math.max((x1-x0+1.1)/t/cam.aspect,((z1-z0)*Math.sin(tilt)+1.15)/t);if(first||calm){Object.assign(now,goal);first=false}};
+  const place=()=>{const q=now.r*Math.cos(tilt);cam.position.set(now.x+q*Math.sin(api.yaw),now.r*Math.sin(tilt)+now.h,now.z+q*Math.cos(api.yaw));cam.lookAt(now.x,now.h,now.z);cam.updateMatrixWorld()};
+  const v=new G.Vector3(),at=(k,y=0)=>{v.copy(base[k]);v.y=y;v.project(cam);return[(v.x+1)/2*st.clientWidth,(1-v.y)/2*st.clientHeight]},top=k=>Math.max(hh[k*2]+hh[k*2+1],H0);
+  const lab=D.st.map(()=>{const e=document.createElement('span');e.className='lab';st.appendChild(e);return e});
+  function labels(){const W=st.clientWidth,HH=st.clientHeight,k=REG[S.r],put=[],od=D.st.map((s,i)=>[i,(i===S.s?99:0)+(k?P(i)+1:(P(i)>=(isT()?2:.1)?2+P(i):0)+(CITY.includes(s.id)?1.5-CITY.indexOf(s.id)*.05:0))]).filter(a=>a[1]>0&&(!k||k.includes(D.st[a[0]].id)||a[0]===S.s)).sort((a,b)=>b[1]-a[1]);lab.forEach(l=>l.style.visibility='hidden');
+    for(const[i]of od){const l=lab[i],w=l._w,g=l._h,[x,y]=at(i,top(i)),Lx=Math.min(Math.max(x-w/2,2),W-w-2),Ty=Math.max(y-g-5,2);if(y>HH||put.some(q=>Lx<q[0]+q[2]+4&&Lx+w+4>q[0]&&Ty<q[1]+q[3]+3&&Ty+g+3>q[1]))continue;put.push([Lx,Ty,w,g]);l.style.visibility='visible';l.style.transform=`translate(${Lx}px,${Ty}px)`}}
+  const M=new G.Matrix4();
+  function frame(t){raf=0;const e=calm?1:Math.min((t-t0)/700,1),u=1-(1-e)**3;let mv=0;for(const k in goal){const d=goal[k]-now[k];now[k]+=calm?d:d*.16;mv=Math.max(mv,Math.abs(d))}const dy=want-api.yaw;api.yaw+=calm||down?dy:dy*.09;mv=Math.max(mv,Math.abs(dy));if(mv<.003){Object.assign(now,goal);api.yaw=want}
+    // 기둥은 해발 0에서 재야 판(가뭄선)과 바로 견줄 수 있다. 땅속에 묻힌 부분은 지형에 가려진다
+    for(let k=0;k<N;k++){const a=hh[k*2]=h0[k*2]+(h1[k*2]-h0[k*2])*u,c=hh[k*2+1]=h0[k*2+1]+(h1[k*2+1]-h0[k*2+1])*u,p=base[k];M.makeScale(1,Math.max(a,.001),1).setPosition(p.x,0,p.z);A.setMatrixAt(k,M);M.makeScale(.8,Math.max(c,.001),.8).setPosition(p.x,a,p.z);B.setMatrixAt(k,M);const q=Math.max(H0-a-c,.001);M.makeScale(q>.002?1:0,q,q>.002?1:0).setPosition(p.x,a+c,p.z);gap.setMatrixAt(k,M)}
+    gap.instanceMatrix.needsUpdate=A.instanceMatrix.needsUpdate=B.instanceMatrix.needsUpdate=true;place();R.render(sc,cam);api.stat={calls:R.info.render.drawCalls,tris:R.info.render.triangles,webgpu:!!R.backend.isWebGPUBackend};labels();if(e<1||mv>=.003)kick()}
+  const kick=()=>{raf||=requestAnimationFrame(frame)},size=()=>{const w=st.clientWidth,h=st.clientHeight;if(!w||!h)return;R.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();first=true;aim();kick()};
+  paint();const ro=new ResizeObserver(size);ro.observe(st);size();const again=()=>{paint();api.set()};matchMedia('(prefers-color-scheme:dark)').addEventListener('change',again);new MutationObserver(again).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+  return Object.assign(api,{at:k=>at(k,top(k)*.6),turn(y){want=Math.max(-1.2,Math.min(1.2,y));kick()},set(){
+    h0.set(hh);D.st.forEach((s,k)=>{const c=CO[tone(k)];if(isT()){h1[k*2]=Math.min(P(k)*3,3)*H0;h1[k*2+1]=0}else{const l=lead(k),f=l.f.filter(x=>x!=null).sort((a,b)=>a-b),m=f[f.length>>1],a=Math.min(l.b/l.th,1.8);h1[k*2]=a*H0;h1[k*2+1]=Math.max(Math.min((l.b+m)/l.th,2.1)-a,0)*H0}
+      A.setColorAt(k,c);B.setColorAt(k,c.clone().lerp(CO.bg,.6));lab[k].className='lab'+(k===S.s?' on':'');lab[k].innerHTML=`${E(s.n)}<b>${isT()?Math.round(P(k)*100):E(sp(lead(k)))}</b>`});
+    lab.forEach(l=>{l._w=l.offsetWidth;l._h=l.offsetHeight});A.instanceColor.needsUpdate=B.instanceColor.needsUpdate=true;ring.position.copy(base[S.s]);ring.position.y+=.03;t0=performance.now();aim();kick()}})}
+load();
+</script></body></html>
