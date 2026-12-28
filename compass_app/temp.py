@@ -5,6 +5,8 @@ from scipy import stats
 import drought, fetch_obs, fetch_seas
 
 MODE = "both"   # 화면에 쓰는 방식: 온난화 추세 + 계절예측
+# 화면에 쓰는 기관. 프랑스·이탈리아를 더한 단순 평균은 ECMWF 하나보다 낫지 않았다(-1%, 95% 범위 -4~2%).
+USE = ["ecmwf"]
 SEASON = lambda m: [(m - 2) % 12 + 1, m, m % 12 + 1]   # 앞뒤 한 달씩 묶어 표본을 늘린다
 
 
@@ -21,7 +23,7 @@ def monthly(col="TA"):
 def table(models=None):
     """기관·발표월·목표월별 앙상블 평균. 열: centre init lead target t p"""
     out = []
-    for c in models or fetch_seas.MODELS:
+    for c in models or USE:
         for f in sorted(fetch_seas.OUT.glob(f"{c}*.csv")):
             d = pd.read_csv(f, parse_dates=["init"])
             out.append(d.assign(centre=c))

@@ -81,13 +81,14 @@ def history():
         to_csv(f)
 
 
-def latest():
-    """이번 달 발표분을 기관마다 한 건씩 받는다. 아직 공개 전이면 건너뛰고 지난달 발표분을 계속 쓴다."""
+def latest(centres=("ecmwf",)):
+    """화면에 쓰는 기관(temp.USE)의 이번 달 발표분을 한 건씩 받는다. 아직 공개 전이면 건너뛰고 지난달 발표분을 계속 쓴다."""
     now = pd.Timestamp.now(tz="UTC")
     if now.day < 6:
         return
     c = client()
-    for centre, system in MODELS.items():
+    for centre in centres:
+        system = MODELS[centre]
         base = OUT / f"{centre}.csv"
         f = OUT / f"{centre}_{now:%Y%m}.grib"
         if not base.exists() or f.with_suffix(".csv").exists():
