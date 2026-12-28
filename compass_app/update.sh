@@ -1,5 +1,5 @@
 #!/bin/sh
-# 관측과 이달의 계절예측을 받아 화면 자료를 새로 만든다. 하루 한 번이면 충분하다. KMA_AUTHKEY와 CDSAPI_KEY가 필요하다.
+# 관측과 이달의 계절예측을 받아 화면 자료를 새로 만든다. 매주 월요일 08시 전에 돌린다. KMA_AUTHKEY와 CDSAPI_KEY가 필요하다.
 set -e
 cd "$(dirname "$0")"
 python3 fetch_obs.py

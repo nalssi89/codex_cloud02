@@ -21,10 +21,12 @@ def spec(centre, system, years, months):
 
 def running(client, req):
     """같은 조건의 요청이 서버에 남아 있으면 새로 넣지 않고 이어받는다."""
-    same = lambda a: {k: a.get(k) for k in ("originating_centre", "system", "year", "month")} == {k: req[k] for k in ("originating_centre", "system", "year", "month")}
+    norm = lambda v: sorted(map(str, v)) if isinstance(v, (list, tuple)) else [str(v)]
+    same = lambda a: a.keys() == req.keys() and all(norm(a[k]) == norm(req[k]) for k in req)   # 영역·변수까지 같아야 한다
+    since = pd.Timestamp.now(tz="UTC") - pd.Timedelta(hours=20)                                 # 오래된 결과는 서버에서 지워진다
     for i in client.get_jobs(limit=20).request_ids:
         job = client.get_remote(i)
-        if job.status in ("accepted", "running", "successful") and same(job.request):
+        if job.status in ("accepted", "running", "successful") and job.created_at > since and same(job.request):
             return job
 
 
