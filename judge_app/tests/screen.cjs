@@ -1,0 +1,29 @@
+// 화면 점검: node tests/screen.cjs [사진 폴더]
+const {chromium}=require('playwright'),fs=require('fs'),path=require('path'),http=require('http');
+const dir=path.join(__dirname,'../web'),shots=process.argv[2];if(shots)fs.mkdirSync(shots,{recursive:true});
+const type={html:'text/html',js:'text/javascript',json:'application/json'};
+const srv=http.createServer((q,r)=>{const f=path.join(dir,q.url==='/'?'index.html':q.url.split('?')[0]);fs.readFile(f,(e,b)=>{r.writeHead(e?404:200,{'content-type':type[f.split('.').pop()]||'text/plain'});r.end(b||'')})}).listen(0);
+const bad=[],ok=(n,c,x='')=>{console.log(c?'통과':'실패',n,x);if(!c)bad.push(n)};
+(async()=>{const U=`http://localhost:${srv.address().port}/`,B=await chromium.launch({args:['--use-gl=swiftshader','--enable-unsafe-swiftshader']});
+const I=JSON.parse(fs.readFileSync(dir+'/data.json')),T0=Date.parse(I.made);
+const open=async(o={},before)=>{const c=await B.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,reducedMotion:'reduce',...o}),p=await c.newPage();p.errs=[];p.on('pageerror',e=>p.errs.push(e.message));await p.clock.install({time:o.time||T0});if(before)await before(p);await p.goto(U);await p.waitForFunction(()=>window.__judge,null,{timeout:40000});await p.waitForTimeout(500);return p};
+const audit=()=>{const v=[];if(document.documentElement.scrollWidth>innerWidth)v.push('가로 넘침');for(const e of document.querySelectorAll('button,select,input')){const r=e.getBoundingClientRect();if(r.width<44||r.height<43.5)v.push('작은 버튼 '+e.id+e.textContent.slice(0,8))}
+ if(/NaN|undefined|null|Infinity/.test(document.body.innerText))v.push('빈 값 노출');const L=[...document.querySelectorAll('.lab')].map(e=>[e.textContent,e.getBoundingClientRect()]),s=document.getElementById('stage').getBoundingClientRect();
+ L.forEach(([n,a],i)=>{if(a.left<s.left||a.right>s.right||a.top<s.top||a.bottom>s.bottom)v.push('밖으로 나간 이름 '+n);L.slice(i+1).forEach(([m,b])=>{if(Math.min(a.right,b.right)-Math.max(a.left,b.left)>2&&Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>2)v.push(`이름 겹침 ${n}/${m}`)})});
+ for(const g of document.querySelectorAll('.rg')){const b=g.parentNode.getBoundingClientRect();for(const x of g.querySelectorAll('span')){const r=x.getBoundingClientRect();if(r.left<b.left+60||r.right>b.right+1)v.push('기온 숫자 넘침 '+x.textContent+Math.round(r.left-b.left)+'~'+Math.round(b.right-r.right))}}return v};
+const jobs=[
+async()=>{const v=new Set(),p=await open();for(let c=0;c<12;c++)for(let d=0;d<5;d++){await p.selectOption('#city',String(c));await p.locator('#lead button').nth(d).click();await p.waitForTimeout(60);for(const x of await p.evaluate(audit))v.add(`${c}/${d} ${x}`);
+  const g=await p.evaluate(()=>[document.querySelectorAll('#rank .rk').length,document.getElementById('sub').textContent,[...document.querySelectorAll('.lab')].slice(1,3).map(e=>e.textContent.slice(2))]),s=I.score[d][c+1];
+  if(g[0]!==s.order.length+1||!g[1].includes(s.m[s.order[0]].toFixed(2))||g[2][0]!==I.models[s.order[0]][0]||g[2][1]!==I.models[s.order[1]][0])v.add(`${c}/${d} 자료와 화면이 다름`)}
+  ok('도시·예보 60가지 화면',!v.size&&!p.errs.length,[...v].slice(0,8).join(' | ')+p.errs)},
+async()=>{for(const[w,h]of[[360,640],[375,667],[430,932],[720,900],[1280,800]])for(const cs of['light','dark']){const p=await open({viewport:{width:w,height:h},colorScheme:cs,isMobile:w<700,deviceScaleFactor:w===430?2:1});const v=await p.evaluate(audit);ok(`${w}x${h} ${cs}`,!v.length&&!p.errs.length,v.join(' | '));if(shots)await p.screenshot({path:`${shots}/${w}-${cs}.png`});await p.context().close()}},
+async()=>{const p=await open({reducedMotion:'no-preference'});const T=()=>p.evaluate(()=>__judge.S.t);const a=await T();await p.waitForTimeout(900);const b=await T();ok('열면 저절로 재생',b>a,`${a.toFixed(1)}→${b.toFixed(1)}`);await p.locator('#play').click();const c=await T();await p.waitForTimeout(300);ok('멈춤',await T()===c);await p.locator('#play').click();await p.waitForTimeout(400);ok('이어서 재생',await T()>c);
+ await p.evaluate(()=>{__judge.S.t=29.5});await p.waitForTimeout(900);ok('끝에서 멈춤',await T()===30&&!await p.locator('#play.on').count());
+ const b1=await p.locator('#stage').boundingBox();await p.mouse.move(b1.x+300,b1.y+150);await p.mouse.down();await p.mouse.move(b1.x+180,b1.y+150,{steps:4});await p.mouse.up();ok('그림을 밀면 날짜 이동',await T()<25,String(await T()));
+ await p.locator('#cv').scrollIntoViewIfNeeded();const b2=await p.locator('#cv').boundingBox();await p.mouse.click(b2.x+200,b2.y+80);ok('시각별 기온',/시 −?\d/.test(await p.locator('#tip').innerText()),await p.locator('#tip').innerText())},
+async()=>{let p=await open({},p=>p.route('**/data.json*',r=>r.fulfill({status:500,body:''})));ok('자료 없음 안내',/불러오지 못했습니다/.test(await p.evaluate(()=>document.body.innerText)));
+ p=await open({time:T0+2*864e5});ok('이틀 지나면 지난 날은 숨김',await p.locator('.dy').count()===3&&!p.errs.length,p.errs.join());
+ p=await open({time:T0+9*864e5});ok('오래된 자료 안내',/오래된 성적/.test(await p.locator('#sub').innerText())&&/기다리고/.test(await p.locator('#fh').innerText())&&!p.errs.length,p.errs.join());
+ p=await open({},p=>p.addInitScript(()=>{const f=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(t,...a){return/gl/.test(t)?null:f.call(this,t,...a)}}));ok('3D가 안 되면 평면 그림',await p.evaluate(()=>!!__judge.view.stat().flat||!!document.querySelector('#stage canvas').getContext('2d'))&&!p.errs.length,p.errs.join());if(shots)await p.screenshot({path:shots+'/flat.png'});
+ p=await open();await p.evaluate(()=>document.querySelector('#stage canvas').getContext('webgl2').getExtension('WEBGL_lose_context').loseContext());await p.waitForTimeout(700);ok('3D가 끊기면 평면 그림',!p.errs.length&&await p.locator('.lab').count()===0&&await p.locator('#stage canvas').count()===1,p.errs.join())}];
+await Promise.all(jobs.map(j=>j().catch(e=>ok('점검 중 오류',false,e.message.slice(0,200)))));await B.close();srv.close();process.exit(bad.length?1:0)})();
