@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8">
+<title>여파 날씨 영향</title>
+<meta name="claude:search" content="한국 62개 지점의 날씨 영향 예보 앱. 3D 지도에서 지역별 확률을 색과 기둥으로 보여 주고, 동파·한파·대설·강풍·호우·폭염 등 영향의 확률과 극한지수, 주간 EFI, 과거 검증 성적을 함께 본다. impact forecast, EFI, 3D map.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0b1a1d);--ink:light-dark(#0c1f23,#eaf3f3);--mut:light-dark(#4b6166,#a3b8bb);--line:light-dark(#d5dfe0,#24393d);--soft:light-dark(#eaf1f1,#142a2e);--hot:light-dark(#c23a12,#ff8a5c);--cool:light-dark(#0f6a86,#6fc6de);--cell:light-dark(#f0764a,#a83711);--sea:#0f3d47}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Apple SD Gothic Neo",Pretendard,"Noto Sans KR",system-ui,sans-serif;overflow-x:clip;word-break:keep-all;overflow-wrap:anywhere}
+h1,h2,p{margin:0}h1{font-size:clamp(30px,8.4vw,46px);line-height:1.08;font-weight:800;letter-spacing:-.02em}
+h2{font-size:24px;line-height:1.2;font-weight:800;letter-spacing:-.01em}
+button,select{font:inherit;color:inherit;min-height:44px;border-radius:10px;border:0;cursor:pointer}
+:focus-visible{outline:3px solid #ffb199;outline-offset:2px}
+#top{background:var(--sea);color:#fff;padding-top:env(safe-area-inset-top,0)}
+.w{max-width:760px;margin:auto;padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right))}
+#hd{padding-top:16px}#find{margin-top:6px;font-size:17px;color:#d9eaec;min-height:53px}
+#stage{position:relative;height:min(46svh,440px);min-height:290px;touch-action:pan-y;cursor:pointer;overflow:hidden}
+#stage canvas{position:absolute;inset:0;width:100%!important;height:100%!important;display:block}
+#stage svg{width:100%;height:100%}
+.lab{position:absolute;left:0;top:0;font-size:14px;font-weight:700;color:#fff;text-shadow:0 0 5px #0a2a31,0 0 5px #0a2a31;white-space:nowrap;pointer-events:none}
+.lab{text-align:center;line-height:1.05;background:#0f3d47;border-radius:7px;padding:2px 5px 3px;text-shadow:none}.lab b{display:block;font-size:16px}.lab.on{background:#fff;color:#0c1f23;text-shadow:none;border-radius:8px;padding:3px 7px}
+#regs{display:grid;margin-top:8px;grid-template-columns:repeat(6,1fr);gap:5px}#regs button{background:#1c515c;color:#fff;padding:0;font-size:15px}#regs button[aria-pressed=true]{background:#fff;color:#0c1f23;font-weight:800}
+#when{display:grid;grid-template-columns:52px 1fr;gap:10px;align-items:end;margin-top:10px}#play{background:#ff7a4d;color:#2a0d00;height:52px;display:grid;place-items:center}#play::before{content:"";border:9px solid transparent;border-left:15px solid;border-right:0;margin-left:3px}#play.on::before{border:0;width:16px;height:18px;border-inline:5px solid;margin:0}
+#peak{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;height:44px;align-items:end;text-align:center;font-size:13px;line-height:1.3;color:#d9eaec;margin-bottom:-6px}#peak i{display:block;width:60%;margin:0 auto;background:#ff9a73;border-radius:3px 3px 0 0;min-height:1px}#peak .on{color:#fff;font-weight:800}
+#day{width:100%;height:44px;margin:0;accent-color:#ff7a4d;background:none;cursor:pointer}
+#key{font-size:13px;color:#d9eaec;display:grid;grid-template-columns:repeat(5,1fr);text-align:center;margin-top:4px}#key i{display:block;height:8px}#key p{grid-column:1/-1;margin-top:4px;text-align:left}
+#pickd{display:grid;grid-template-columns:1fr auto;gap:12px;align-items:center;padding-block:12px 18px}#pickd b{font-size:20px}#pt{font-size:14px;color:#d9eaec}#dots{display:grid;grid-template-columns:repeat(10,9px);gap:3px}#dots i{width:9px;height:9px;border-radius:50%;background:#4d7f89}#dots .y{background:#ff7a4d}
+.row{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;padding-block:6px}.row::-webkit-scrollbar{display:none}
+.row button{flex:none;background:#1c515c;color:#fff;padding:4px 13px;line-height:1.2;text-align:center}
+.row button[aria-pressed=true]{background:#fff;color:#0c1f23;font-weight:800}.row small{display:block;font-size:13px}
+section{padding-block:30px;border-top:1px solid var(--line)}section>p{margin-top:8px;color:var(--mut)}
+#sel{width:100%;background:var(--soft);padding:0 14px;font-size:18px;font-weight:700;margin-top:12px}
+.im{padding:14px 0;border-bottom:1px solid var(--line)}.im:last-child{border:0}
+.im b{font-size:18px}.im .p{float:right;font-size:24px;font-weight:800;line-height:1.1;font-variant-numeric:tabular-nums}
+.bar{position:relative;height:12px;background:var(--soft);border-radius:6px;margin:9px 0 6px}.bar i{position:absolute;inset:0 auto 0 0;background:var(--hot);border-radius:6px}.bar u{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--ink)}
+.s{font-size:14px;color:var(--mut)}.act{font-size:15px;margin-top:4px}
+.ef{display:grid;grid-template-columns:84px 1fr 52px;gap:4px 10px;align-items:center;padding:10px 0}
+.ef .t{position:relative;height:14px;background:linear-gradient(90deg,var(--line) 0 1px,transparent 1px) 50%/50% 100%,var(--soft)}
+.ef .t i{position:absolute;top:0;bottom:0}.ef .t u{position:absolute;top:-3px;bottom:-3px;width:1px;background:var(--mut)}
+.ef b:last-of-type{text-align:right;font-variant-numeric:tabular-nums}.ef .s{grid-column:1/-1}
+table{width:100%;border-collapse:collapse;margin-top:14px;font-size:14px;font-variant-numeric:tabular-nums}td,th{padding:7px 2px;text-align:center;border-bottom:1px solid var(--line);font-weight:500}th:first-child,td:first-child{text-align:left;font-weight:700}thead th{color:var(--mut);font-size:13px}
+.m{table-layout:fixed}.m th:first-child{width:25%}.m td:not(:first-child){padding:2px}.m span{display:block;height:32px;line-height:32px;border-radius:5px}
+details{margin-top:14px}summary{min-height:44px;line-height:44px;font-weight:700;cursor:pointer}
+a{color:var(--cool)}#warn{background:#ffd9c9;color:#4a1400;padding:12px 0;font-weight:700}[hidden]{display:none!important}
+ul{padding-left:20px;margin:10px 0 0}li{margin:6px 0}
+</style></head><body>
+<div id="top"><div id="warn" role="alert" hidden><div class="w"></div></div>
+<div class="w" id="hd"><h1 id="date">날씨 영향 예보</h1><p id="find">예보를 불러오고 있습니다.</p></div>
+<div class="w"><div class="row" id="imps" role="group" aria-label="영향"></div></div>
+<div id="stage" role="img" aria-label="지점별 확률 3D 지도. 아래 지역 고르기 목록에서도 지점을 고를 수 있습니다."></div>
+<div class="w"><div id="regs" role="group" aria-label="지도 지역"></div>
+<div id="when"><button id="play" aria-label="9일 재생"></button><div><div id="peak" aria-hidden="true"></div><input id="day" type="range" min="0" step="1" aria-label="날짜"></div></div>
+<div id="key"></div>
+<div id="pickd" aria-live="polite"><div><b id="pn"></b><p id="pt"></p></div><div id="dots" aria-hidden="true"></div></div></div></div>
+<main class="w" id="main" hidden>
+<section><h2 id="h1"></h2><select id="sel" aria-label="지역 고르기"></select><div id="list"></div></section>
+<section><h2>9일 흐름</h2><p>칸의 숫자는 확률(%)입니다. 10% 미만은 비워 둡니다.</p><div id="grid"></div></section>
+<section><h2>얼마나 이례적인가</h2><p id="efd"></p><div id="efi"></div><p class="s">±0.5를 넘으면 이례적, ±0.8을 넘으면 매우 이례적으로 봅니다. ECMWF의 EFI 식에 이 지점의 1996~2025년 관측을 기준으로 넣어 직접 계산한 값이며, ECMWF가 발표한 EFI가 아닙니다.</p></section>
+<section id="wk"><h2>다음 달까지, ECMWF 공식 EFI</h2><p>한 주 평균기온과 한 주 강수량이 평소와 얼마나 다른지 나타낸 값입니다.</p><div id="week"></div></section>
+<section><h2>지금까지 얼마나 맞았나</h2><p id="vd"></p><div id="ver"></div></section>
+<section id="src"><h2>자료와 한계</h2><div id="srcb"></div></section>
+</main>
+<script type="module">
+const $=i=>document.getElementById(i),E=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt()+';'),pc=x=>x<.01?'1% 미만':Math.round(x*100)+'%',W='일월화수목금토',calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const D8=s=>{const[a,b,c]=s.split('-').map(Number);return new Date(a,b-1,c)},kd=(s,l)=>{const d=D8(s);return`${d.getMonth()+1}월 ${d.getDate()}일 ${W[d.getDay()]}${l?'요일':''}`};
+const kst=t=>new Date(t).toLocaleString('ko-KR',{timeZone:'Asia/Seoul',month:'long',day:'numeric',hour:'numeric'});
+const ACT={pipe:'계량기함을 보온하고, 오래 비우면 물을 가늘게 틀어 두세요.',cold:'야외 일정을 줄이고 난방이 어려운 이웃을 살펴 주세요.',ice:'다리와 그늘진 길에서 속도를 줄이고, 미끄럽지 않은 신발을 신으세요.',snow:'이동 전에 도로 상황을 확인하고 지붕의 눈을 살피세요.',wind:'간판과 비닐하우스를 고정하고 공사장 근처를 피하세요.',work:'높은 곳 작업과 크레인 작업의 일정을 조정하세요.',fire:'산과 논밭에서 불을 피우지 마세요.',rain:'지하 공간과 하천변을 피하고 배수구를 미리 치우세요.',wet:'야외 행사는 실내 대안을 준비하세요.',heat:'한낮 야외 작업을 피하고 물을 자주 드세요.',night:'잠들기 전에 실내 온도를 낮추세요.',frost:'꽃 핀 과수와 모종을 덮거나 물 뿌리기를 준비하세요.'};
+const REG={전국:null,수도권:[108,112,119,201,202,203],강원:[90,95,100,101,105,114,211,212,216],충청:[127,129,131,133,135,221,226,232,235,236,238],전라:[140,146,156,165,168,170,243,244,245,247,248,260,261,262],경상:[130,136,138,143,152,155,159,162,192,271,272,273,277,278,279,281,284,285,288,289,294,295]},BIN=[[0,'#a9c2b8','10% 미만'],[.1,'#f6dc9c','10~30'],[.3,'#f7a65c','30~50'],[.5,'#e8642f','50~70'],[.7,'#b01f14','70 이상']],bin=p=>BIN.findLastIndex(b=>p>=b[0]);
+let D,T,S={d:0,i:null,s:0,r:'전국'},timer=0,view=null,ds=[];
+const weak=([i,x])=>D.ver.impacts[i].bss==null&&x[0]>=D.members*.2;
+const P=(k,d,i)=>D.st[k].d[d].p[i];
+function fail(t){$('warn').hidden=false;$('warn').firstElementChild.textContent=t}
+async function load(){
+  try{const g=async u=>{const r=await fetch(u);if(!r.ok)throw Error(r.status);return r.json()};[D,T]=await Promise.all([g('data.json'),g('terrain.json').catch(()=>null)])}
+  catch(e){fail('예보 자료를 불러오지 못했습니다. 연결을 확인하고 다시 열어 주세요.');$('find').textContent='지금 보여 드릴 수 있는 예보가 없습니다.';$('stage').hidden=true;return}
+  const now=new Date(),today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul'}).format(now),age=(now-new Date(D.init))/36e5;
+  ds=D.days.map((x,i)=>i).filter(i=>D.days[i]>=today);
+  if(!ds.length){fail(`이 예보는 ${kst(D.init)}에 시작한 것으로, 기간이 모두 지났습니다.`);$('find').textContent='새 예보가 올라오면 다시 보여 드립니다.';$('stage').hidden=true;return}
+  if(age>36)fail(`${kst(D.init)}에 시작한 오래된 예보입니다. 최신 상황과 다를 수 있습니다.`);
+  S.d=ds[0];let best=-1;
+  for(const d of ds.slice(0,5))for(const i in D.st[0].d[d].p){const m=D.st.reduce((a,_,k)=>{const q=P(k,d,i);return a+(q&&q[1]!=null?Math.max(q[1]-q[2],0):0)},0)/D.st.length;if(m>best){best=m;S.i=i;S.d=d}}
+  let sv;try{sv=localStorage.getItem('yeopa-stn')}catch{}
+  S.s=Math.max(0,D.st.findIndex(x=>String(x.id)===(sv||'108')));
+  $('sel').innerHTML=D.st.map((x,k)=>[x.n,k]).sort((a,b)=>a[0].localeCompare(b[0],'ko')).map(([n,k])=>`<option value="${k}">${E(n)}</option>`).join('');
+  $('sel').onchange=e=>pick(+e.target.value);$('main').hidden=false;fixed();draw();document.querySelector('#imps [aria-pressed=true]')?.scrollIntoView({inline:'center',block:'nearest'});
+  try{if(!T)throw Error('지형 없음');view=await scene();window.__view=view}catch(e){console.warn('3D 대신 평면 지도',e.message);flat()}
+  draw()}
+function pick(k){S.s=k;try{localStorage.setItem('yeopa-stn',D.st[k].id)}catch{}draw()}
+function chips(){
+  const L=Object.keys(D.st[0].d[S.d].p).map(i=>[i,Math.max(...D.st.map((_,k)=>P(k,S.d,i)[1]??0)),Math.max(...ds.flatMap(d=>D.st.map((_,k)=>P(k,d,i)?.[1]??0)))]).sort((a,b)=>b[2]-a[2]);
+  $('imps').innerHTML=L.map(([i,m])=>`<button data-i="${i}" aria-pressed="${i===S.i}">${E(D.impacts[i].n)}<small>최고 ${pc(m)}</small></button>`).join('');
+  $('regs').innerHTML=Object.keys(REG).map(x=>`<button data-r="${x}" aria-pressed="${x===S.r}">${x}</button>`).join('');
+  const av=ds.map(d=>{const q=D.st.map((_,k)=>P(k,d,S.i)?.[1]).filter(x=>x!=null);return q.length?q.reduce((a,b)=>a+b,0)/q.length:0}),mx=Math.max(...av,.05);
+  $('peak').innerHTML=ds.map((d,j)=>`<span class="${d===S.d?'on':''}"><i style="height:${av[j]/mx*24}px"></i>${D8(D.days[d]).getDate()}</span>`).join('');
+  $('day').max=ds.length-1;$('day').value=ds.indexOf(S.d);$('day').setAttribute('aria-valuetext',kd(D.days[S.d],1))}
+const go=d=>{S.d=d;if(!(S.i in D.st[0].d[d].p))S.i=Object.keys(D.st[0].d[d].p)[0];const x=$('imps').scrollLeft;draw();$('imps').scrollLeft=x},stop=()=>{clearInterval(timer);timer=0;$('play').className='';$('play').setAttribute('aria-label','9일 재생')};
+$('day').oninput=e=>{stop();go(ds[+e.target.value])};
+$('play').onclick=()=>{if(timer)return stop();if(S.d===ds.at(-1))go(ds[0]);$('play').className='on';$('play').setAttribute('aria-label','재생 멈춤');timer=setInterval(()=>{const j=ds.indexOf(S.d)+1;if(j<ds.length)go(ds[j]);if(j>=ds.length-1)stop()},1300)};
+const region=x=>{S.r=x;if(REG[x]&&!REG[x].includes(D.st[S.s].id))S.s=D.st.map((s,k)=>[k,P(k,S.d,S.i)[1]??0]).filter(q=>REG[x].includes(D.st[q[0]].id)).sort((a,b)=>b[1]-a[1])[0][0];draw()};
+$('regs').onclick=e=>{const b=e.target.closest('button');if(b)region(b.dataset.r)};
+// 지도 어디를 눌러도 가장 가까운 지점을 고른다. 두 손가락은 지역 확대와 전국 보기로만 쓴다
+let down=null,pts=new Map(),gap=0;const st0=$('stage'),far=()=>{const[a,b]=[...pts.values()];return Math.hypot(a[0]-b[0],a[1]-b[1])};
+st0.onpointerdown=e=>{pts.set(e.pointerId,[e.clientX,e.clientY]);if(pts.size===2){gap=far();down=null}else down=[e.clientX,e.clientY]};
+st0.onpointermove=e=>{if(!pts.has(e.pointerId))return;pts.set(e.pointerId,[e.clientX,e.clientY]);if(pts.size===2&&gap){const q=far()/gap;if(q>1.25||q<.8){gap=0;region(q<1?'전국':Object.keys(REG).find(x=>REG[x]?.includes(D.st[S.s].id)))}}};
+st0.onpointerup=e=>{pts.delete(e.pointerId);if(down&&view&&Math.hypot(e.clientX-down[0],e.clientY-down[1])<14){const q=st0.getBoundingClientRect();let m=1e9,k=-1;D.st.forEach((s,i)=>{if(REG[S.r]&&!REG[S.r].includes(s.id))return;const[x,y]=view.at(i),d=Math.hypot(x-e.clientX+q.left,y-e.clientY+q.top);if(d<m){m=d;k=i}});if(k>=0)pick(k)}down=null};
+st0.onpointercancel=st0.onpointerleave=e=>{pts.delete(e.pointerId);down=null};
+$('imps').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.i=b.dataset.i;const x=$('imps').scrollLeft;draw();$('imps').scrollLeft=x};
+function draw(){
+  chips();const im=D.impacts[S.i],q=D.st.map((_,k)=>P(k,S.d,S.i)),ok=q.map((x,k)=>[k,x[1]]).filter(x=>x[1]!=null).sort((a,b)=>b[1]-a[1]),n=ok.filter(x=>x[1]>=.5).length,b=ok[0];
+  $('date').textContent=kd(D.days[S.d],1);
+  $('find').textContent=!b?`${im.n} 자료가 없습니다.`:`${im.n} 확률이 절반을 넘는 곳은 ${n?`${ok.length}곳 중 ${n}곳입니다`:'없습니다'}. 최고는 ${D.st[b[0]].n} ${pc(b[1])}\u2060입니다.`;
+  $('key').innerHTML=BIN.map(b=>`<span><i style="background:${b[1]}"></i>${b[2]}</span>`).join('')+`<p>${E(im.n)} 확률(%). 기둥이 높을수록 큽니다. ECMWF 앙상블, ${kst(D.init)} 시작</p>`;
+  {const[c,p]=q[S.s];$('pn').textContent=`${D.st[S.s].n} ${p==null?'자료 없음':pc(p)}`;$('pt').textContent=c==null?im.t:`${im.t}: 예보 ${D.members}개 중 ${c}개`;$('dots').innerHTML=Array.from({length:D.members},(_,i)=>`<i class="${i<c?'y':''}"></i>`).join('')}
+  const s=D.st[S.s],z=s.d[S.d];$('sel').value=S.s;$('h1').textContent=`${s.n}, 이날의 영향`;
+  const L=Object.entries(z.p).sort((a,b)=>(b[1][1]??-1)-(a[1][1]??-1)),row=([i,[c,p,b]])=>{const m=D.impacts[i];return`<div class="im"><span class="p">${p==null?'자료 없음':pc(p)}</span><b>${E(m.n)}</b><div class="bar"><i style="width:${(p??0)*100}%"></i><u style="left:${Math.min((b??0)*100,99.4)}%"></u></div><div class="s">${E(m.t)} · ${c==null?'':`앙상블 ${D.members}개 중 ${c}개`} · 평소 ${b==null?'자료 없음':pc(b)}</div>${weak([i,[c]])?'<div class="act">검증할 사례가 적어 확률을 평소 수준 가까이 낮춰 잡았습니다. 앙상블 개수를 함께 보세요.</div>':''}${p>=.3?`<div class="act">${E(ACT[i])}</div>`:''}</div>`};
+  $('list').innerHTML=L.filter(x=>x[1][1]==null||x[1][1]>=.05||weak(x)).map(row).join('')||'<p class="s" style="padding-top:14px">확률이 5%를 넘는 영향이 없습니다.</p>';
+  const lo=L.filter(x=>x[1][1]!=null&&x[1][1]<.05&&!weak(x)).map(x=>D.impacts[x[0]].n);if(lo.length)$('list').innerHTML+=`<p class="s" style="padding-top:12px">5% 미만: ${E(lo.join(', '))}</p>`;
+  const all=Object.keys(D.impacts).filter(i=>ds.some(d=>s.d[d].p[i]?.[1]>=.1));
+  $('grid').innerHTML=all.length?`<table class="m"><thead><tr><th>영향</th>${ds.map(d=>`<th>${D8(D.days[d]).getDate()}</th>`).join('')}</tr></thead>${all.map(i=>`<tr><td>${E(D.impacts[i].n)}</td>${ds.map(d=>{const p=s.d[d].p[i]?.[1];return`<td>${p>=.1?`<span style="background:color-mix(in srgb,var(--cell) ${Math.round(14+p*86)}%,var(--bg))">${Math.round(p*100)}</span>`:''}</td>`}).join('')}</tr>`).join('')}</table>`:'<p class="s" style="padding-top:12px">9일 동안 10%를 넘는 영향이 없습니다.</p>';
+  $('efd').textContent=`${s.n}의 ${kd(D.days[S.d])}요일 예보를 같은 계절의 관측과 비교했습니다.`;
+  const V=[['tmax','최고기온','℃'],['tmin','최저기온','℃'],['gust','순간풍속','m/s'],['rain','강수량','mm']];
+  $('efi').innerHTML=V.map(([k,n,u])=>{const[e,t]=z.e[k],m=z[k];return ef(n,k==='rain'&&e<0?0:e,m[1]==null?'자료 없음':`예상 ${mi(m[1])}${u} (80% 범위 ${mi(m[0])}~${mi(m[2])})${t>0?', 드문 극값 쪽으로도 꼬리가 뻗어 있음':''}`,k)}).join('');
+  $('wk').hidden=!(D.weeks&&s.w);if(D.weeks&&s.w)$('week').innerHTML=`<table><thead><tr><th>한 주</th><th>기온 EFI</th><th>평소와 차이</th><th>강수 EFI</th><th>평소와 차이</th></tr></thead>${D.weeks.map((x,i)=>{const w=s.w[i],e=D8(x),f=v=>v==null?'없음':mi(v.toFixed(2)),t=v=>`<td><b style="color:var(${Math.abs(v)>=.5?'--hot':'--ink'})">${f(v)}</b></td>`;e.setDate(e.getDate()+6);return`<tr><td>${D8(x).getMonth()+1}.${D8(x).getDate()}~${e.getMonth()+1}.${e.getDate()}</td>${t(w[0])}<td>${sg(w[2])}℃</td>${t(w[1])}<td>${sg(w[3])}mm</td></tr>`}).join('')}</table>`;
+  view?.set()}
+const mi=x=>String(x).replace('-','−'),sg=x=>x==null?'자료 없음 ':(x>0?'+':'')+(+x).toFixed(1).replace('-','−');
+const ef=(n,e,t,k)=>`<div class="ef"><b>${n}</b><div class="t">${[10,25,75,90].map(x=>`<u style="left:${x}%"></u>`).join('')}${e==null?'':`<i style="background:${k==='rain'||k==='gust'?(e<0?'var(--mut)':'var(--cool)'):e<0?'var(--cool)':'var(--hot)'};left:${e<0?50+e*50:50}%;width:${Math.abs(e)*50}%"></i>`}</div><b>${e==null?'없음':(e<0?'−':'')+Math.abs(e).toFixed(2)}</b><span class="s">${t}</span></div>`;
+function fixed(){
+  const v=D.ver,L=Object.entries(v.impacts),a=L.filter(x=>x[1].bss!=null),r=L.filter(x=>x[1].bss==null);
+  $('vd').textContent=`${v.period[0].slice(0,4)}년 ${kd(v.period[0]).slice(0,-2)}부터 ${v.period[1].slice(0,4)}년 ${kd(v.period[1]).slice(0,-2)}까지 실제 앙상블 예보 ${v.n_init}회를 관측과 비교했습니다. 2일과 5일 앞 예보이고, 0보다 크면 평소 빈도만 말하는 것보다 낫습니다.`;
+  $('ver').innerHTML=`<table><thead><tr><th>영향</th><th>예측력</th><th>95% 범위</th><th>사건 수</th></tr></thead>${a.sort((x,y)=>y[1].bss-x[1].bss).map(([i,x])=>`<tr><td>${E(D.impacts[i].n)}</td><td><b>${x.bss.toFixed(2)}</b></td><td>${x.ci.map(c=>c.toFixed(2).replace('-','−')).join('~')}</td><td>${x.events}</td></tr>`).join('')}</table>${r.length?`<p class="s" style="margin-top:12px">사건이 30건보다 적어 판단을 미룬 영향: ${E(r.map(([i,x])=>`${D.impacts[i].n}(${x.events}건)`).join(', '))}</p>`:''}<p class="s" style="margin-top:12px">예보 확률과 실제 빈도의 차이는 평균 ${(v.reliability_error*100).toFixed(1)}%p였습니다. 6~9일 앞 예보와 주간 EFI, 이 화면의 새 예보는 아직 채점하지 않았습니다.</p>`;
+  const o=Object.values(D.impacts);
+  $('srcb').innerHTML=`<ul><li>예보: ECMWF 공개 앙상블 ${D.members}개, ${kst(D.init)} 시작 (CC BY 4.0, 지점 관측에 맞게 보정함)</li><li>관측: 기상청 지상관측 62개 지점, ${kd(D.obs_to).slice(0,-2)}까지</li><li>주간 EFI: ECMWF, Open-Meteo를 거쳐 받음 (CC BY 4.0)</li><li>빠진 곳: 제주도와 울릉도는 검증 자료에 없어 넣지 못했습니다.</li><li>지도의 땅 색은 지점 사이를 가까운 네 지점으로 이어 칠한 것입니다. 정확한 값은 기둥과 숫자로 보세요.</li><li>지형: SRTM·GMTED2010 (미국 지질조사국), ETOPO1 (NOAA). 높이는 과장했습니다.</li></ul><details><summary>영향의 기준</summary><ul>${o.map(x=>`<li><b>${E(x.n)}</b>: ${E(x.t)} (${x.o?E(x.o)+'에서 가져옴':'이 앱의 자체 기준'})</li>`).join('')}</ul></details><p class="s" style="margin-top:10px">공식 특보나 기상청 영향예보가 아닙니다. 특보는 지속 시간 같은 조건도 함께 보므로 여기의 확률이 곧 특보 확률은 아닙니다. 위험한 날씨에는 <a href="https://www.weather.go.kr">기상청 날씨누리</a>를 확인하세요.</p>`}
+function flat(){const s=$('stage'),at=k=>{const w=s.clientWidth,H=s.clientHeight,z=Math.min(w/3.3,H/4.9),x=D.st[k];return[w/2+(x.lo-127.75)*.81*z,H/2+14+(36.25-x.la)*z]};view={at,set(){s.innerHTML=`<svg aria-hidden="true">${D.st.map((x,k)=>{const p=P(k,S.d,S.i)[1]??0,[X,Y]=at(k);return`<circle cx="${X}" cy="${Y}" r="${5+p*13}" fill="${BIN[bin(p)][1]}" stroke="${k===S.s?'#fff':'none'}" stroke-width="3"/>`}).join('')}</svg><span class="lab" style="left:16px;top:8px;font-size:14px">이 기기에서는 3D 대신 평면 지도로 보여 드립니다</span>`}}}
+async function scene(){
+  const G=await import('./three.webgpu.min.js'),{TSL}=G,st=$('stage');
+  const R=new G.WebGPURenderer({antialias:true});await R.init();R.setPixelRatio(Math.min(devicePixelRatio,2));R.setClearColor(0x0f3d47,1);st.appendChild(R.domElement);
+  const sc=new G.Scene(),cam=new G.PerspectiveCamera(24,1,.1,60),X=o=>(o-127.75)*.81,Z=a=>36-a,U=1/5200;
+  sc.add(new G.HemisphereLight(0xffffff,0x6d8a8c,2.2));const sun=new G.DirectionalLight(0xfff4e6,2.4);sun.position.set(-5,5,-4);sc.add(sun);
+  const base=D.st.map(s=>new G.Vector3(X(s.lo),0,Z(s.la))),N=base.length,c=new G.Color(),C5=BIN.map(b=>new G.Color(b[1]));
+  const b=Uint8Array.from(atob(T.h),c=>c.charCodeAt()),H=new Int16Array(b.buffer),{nx,ny}=T,pos=new Float32Array(nx*ny*3),ix=[],near=[];
+  const la=j=>T.la[0]+(T.la[1]-T.la[0])*j/(ny-1),lo=i=>T.lo[0]+(T.lo[1]-T.lo[0])*i/(nx-1);
+  for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){const k=j*nx+i,h=H[k];pos.set([X(lo(i)),h<0?-.02:.01+h*U,Z(la(j))],k*3);if(i<nx-1&&j<ny-1&&la(j)>33.95&&Math.max(h,H[k+1],H[k+nx],H[k+nx+1])>=0)ix.push(k,k+nx,k+1,k+1,k+nx,k+nx+1)}
+  for(const k of new Set(ix)){const x=pos[k*3],z=pos[k*3+2],q=base.map((v,i)=>[i,(v.x-x)**2+(v.z-z)**2]).sort((a,b)=>a[1]-b[1]).slice(0,4).map(a=>[a[0],1/(a[1]+.002)]),t=q.reduce((a,b)=>a+b[1],0);near.push([k,q.map(a=>[a[0],a[1]/t])])}
+  base.forEach((v,k)=>{const s=D.st[k],i=Math.round((s.lo-T.lo[0])/(T.lo[1]-T.lo[0])*(nx-1)),j=Math.round((s.la-T.la[0])/(T.la[1]-T.la[0])*(ny-1));v.y=.01+Math.max(H[j*nx+i]||0,0)*U});
+  const mk=()=>new G.BufferAttribute(new Float32Array(nx*ny*3),3),cA=mk(),cB=mk(),u=TSL.uniform(1),g=new G.BufferGeometry();
+  g.setAttribute('position',new G.BufferAttribute(pos,3));g.setAttribute('ca',cA);g.setAttribute('cb',cB);g.setIndex(ix);g.computeVertexNormals();
+  const gm=new G.MeshStandardNodeMaterial({roughness:1});gm.colorNode=TSL.mix(TSL.attribute('ca','vec3'),TSL.attribute('cb','vec3'),u);sc.add(new G.Mesh(g,gm));
+  const I1=()=>new G.InstancedBufferAttribute(new Float32Array(N),1),I3=()=>new G.InstancedBufferAttribute(new Float32Array(N*3),3),hA=I1(),hB=I1(),kA=I3(),kB=I3(),of=I3();base.forEach((v,k)=>of.set([v.x,v.y,v.z],k*3));
+  const ib=TSL.instancedBufferAttribute,hh=TSL.mix(ib(hA),ib(hB),u),cm=new G.MeshStandardNodeMaterial({roughness:.6}),wid=TSL.uniform(1);
+  cm.positionNode=TSL.vec3(TSL.positionLocal.x.mul(wid),TSL.positionLocal.y.mul(hh),TSL.positionLocal.z.mul(wid)).add(ib(of));cm.colorNode=TSL.mix(ib(kA),ib(kB),u);
+  const cyl=new G.CylinderGeometry(.05,.05,1,16);cyl.translate(0,.5,0);const col=new G.InstancedMesh(cyl,cm,N),I=new G.Matrix4();for(let i=0;i<N;i++)col.setMatrixAt(i,I);col.frustumCulled=false;sc.add(col);
+  const ring=new G.Mesh(new G.TorusGeometry(.1,.018,8,40),new G.MeshBasicNodeMaterial({color:0xffffff}));ring.rotation.x=Math.PI/2;sc.add(ring);
+  // 카메라는 고정된 각도로 내려다보고, 지역을 고르면 그 범위로 옮겨 간다
+  const tilt=1.02,goal={x:0,z:0,r:12},now={...goal};let first=true,raf=0,t0=0,vals=base.map(()=>0);
+  const aim=()=>{const k=REG[S.r],p=base.filter((_,i)=>!k||k.includes(D.st[i].id)),xs=p.map(v=>v.x),zs=p.map(v=>v.z),x0=Math.min(...xs),x1=Math.max(...xs),z0=Math.min(...zs),z1=Math.max(...zs),t=2*Math.tan(12*Math.PI/180),w=x1-x0+(k?.55:.5),d=(z1-z0)*Math.sin(tilt)+(k?.75:.86);goal.x=(x0+x1)/2;goal.z=(z0+z1)/2-(k?.12:.1);goal.r=Math.max(w/t/cam.aspect,d/t);if(first||calm){Object.assign(now,goal);first=false}};
+  const place=()=>{cam.position.set(now.x,now.r*Math.sin(tilt),now.z+now.r*Math.cos(tilt));cam.lookAt(now.x,0,now.z);cam.updateMatrixWorld()};
+  const v=new G.Vector3(),at=(k,y=0)=>{v.copy(base[k]);v.y+=y;v.project(cam);return[(v.x+1)/2*st.clientWidth,(1-v.y)/2*st.clientHeight]};
+  const lab=base.map((_,k)=>{const e=document.createElement('span');e.className='lab';st.appendChild(e);return e});
+  function labels(){const put=[],W=st.clientWidth,HH=st.clientHeight,k=REG[S.r],od=vals.map((p,i)=>[i,p+(i===S.s?9:0)]).filter(a=>!k||k.includes(D.st[a[0]].id)).sort((a,b)=>b[1]-a[1]);lab.forEach(l=>l.style.visibility='hidden');
+    const bars=base.map((_,i)=>{const a=at(i),b=at(i,hB.array[i]);return[a[0]-5,Math.min(a[1],b[1]),10,Math.abs(a[1]-b[1])]});
+    for(const[i]of od){const l=lab[i],w=l._w,hgt=l._h,[x,y]=at(i,hB.array[i]),L=x-w/2,Tt=y-hgt-4;if(L<2||L+w>W-2||Tt<2||y>HH)if(i!==S.s)continue;const Lx=Math.min(Math.max(L,2),W-w-2),Ty=Math.max(Tt,2);if(put.some(q=>Lx<q[0]+q[2]+3&&Lx+w+3>q[0]&&Ty<q[1]+q[3]+2&&Ty+hgt+2>q[1]))continue;if(i!==S.s&&bars.some((q,j)=>j!==i&&q[3]>8&&Lx<q[0]+q[2]&&Lx+w>q[0]&&Ty<q[1]+q[3]&&Ty+hgt>q[1]))continue;put.push([Lx,Ty,w,hgt]);l.style.visibility='visible';l.style.transform=`translate(${Lx}px,${Ty}px)`}}
+  function frame(t){raf=0;const e=calm?1:Math.min((t-t0)/550,1);u.value=1-(1-e)**3;let mv=0;for(const k in goal){const d=goal[k]-now[k];now[k]+=calm?d:d*.18;mv=Math.max(mv,Math.abs(d))}if(mv<.003)Object.assign(now,goal);wid.value=Math.min(now.r/11,1);ring.scale.setScalar(wid.value);place();R.render(sc,cam);view&&(view.stat={calls:R.info.render.drawCalls,tris:R.info.render.triangles});labels();if(e<1||mv>=.003)kick()}
+  const kick=()=>{raf||=requestAnimationFrame(frame)},size=()=>{const w=st.clientWidth,h=st.clientHeight;if(!w||!h)return;R.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();first=true;aim();place();kick()};
+  const ro=new ResizeObserver(size);ro.observe(st);size();
+  return{R,at:k=>at(k,hB.array[k]*.5),set(){cA.array.set(cB.array);hA.array.set(hB.array);kA.array.set(kB.array);vals=D.st.map((_,k)=>P(k,S.d,S.i)[1]??0);
+    for(const[k,q]of near){let p=0;for(const[i,w]of q)p+=vals[i]*w;c.copy(C5[bin(p)]);cB.array.set([c.r,c.g,c.b],k*3)}
+    vals.forEach((p,k)=>{hB.array[k]=.02+p*.62;c.copy(C5[bin(p)]).multiplyScalar(bin(p)?.8:1.15);kB.array.set([c.r,c.g,c.b],k*3);const l=lab[k];l.className='lab'+(k===S.s?' on':'');l.innerHTML=`${E(D.st[k].n)}<b>${P(k,S.d,S.i)[1]==null?'없음':Math.round(p*100)}</b>`});lab.forEach(l=>{l._w=l.offsetWidth;l._h=l.offsetHeight});
+    for(const a of[cA,cB,hA,hB,kA,kB])a.needsUpdate=true;ring.position.copy(base[S.s]);ring.position.y+=.03;t0=performance.now();aim();kick()}}}
+window.__reg=n=>{const q=st0.getBoundingClientRect();return REG[n].map(i=>D.st.findIndex(s=>s.id===i)).map(k=>{const[x,y]=view.at(k);return[k,x+q.left,y+q.top]})};
+load();
+</script></body></html>
