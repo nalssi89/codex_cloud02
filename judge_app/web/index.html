@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8">
+<title>예보 심판</title>
+<meta name="claude:search" content="여러 나라의 날씨 예보 9개를 매일 실제 관측으로 채점하는 날씨 앱. 도시와 며칠 앞 예보인지를 고르면 최근 30일 오차를 3D 트랙으로 보여 주고, 그 성적으로 보정한 닷새 예보와 비 표결을 알려 준다. forecast verification, model ranking, bias correction, ECMWF, AIFS, GFS, ICON.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0c1520);--ink:light-dark(#101a26,#eef2f6);--mut:light-dark(#52606f,#a3b1c0);--line:light-dark(#d8dee5,#263648);--soft:light-dark(#e9eef4,#1a2838);--track:light-dark(#1c5aa6,#174a8a);--hot:light-dark(#c8361a,#ff8a66);--on:light-dark(#101a26,#eef2f6);--ons:light-dark(#fff,#0c1520);--bar:light-dark(#1c5aa6,#6fa8ee);--pale:light-dark(#b9cce4,#34557d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Apple SD Gothic Neo",Pretendard,"Noto Sans KR",system-ui,sans-serif;overflow-x:clip;word-break:keep-all;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+h1,h2,p,ul{margin:0}h1{font-size:clamp(27px,7.2vw,44px);line-height:1.16;font-weight:800;letter-spacing:-.03em;text-wrap:balance;min-height:2.32em}
+h2{font-size:24px;line-height:1.25;font-weight:800;letter-spacing:-.02em}
+button,select{font:inherit;color:inherit;min-height:44px;border:0;border-radius:8px;cursor:pointer;background:var(--soft)}
+:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+.w{max-width:760px;margin:auto;padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right))}
+#hd{padding-top:calc(10px + env(safe-area-inset-top,0px));padding-bottom:12px}
+#top{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;font-weight:700}#city{padding:0 12px;font-weight:700}
+#sub{margin-top:6px;color:var(--mut);min-height:3.1em}
+#stage{position:relative;height:min(50svh,480px);min-height:365px;overflow:hidden;touch-action:pan-y;background:#1c5aa6;color:#fff;cursor:ew-resize}
+#stage canvas{position:absolute;inset:0;width:100%!important;height:100%!important;display:block}
+.lab{position:absolute;left:0;top:0;white-space:nowrap;pointer-events:none;font-size:13px;line-height:1.2;font-weight:600;text-shadow:0 0 3px #123f77,0 0 3px #123f77}.lab.me{font-weight:800;background:#fff;color:#12376a;text-shadow:none;border-radius:4px;padding:2px 5px}
+#msg{position:absolute;inset:auto 16px 16px;text-align:center}
+#now{display:grid;grid-template-columns:52px 1fr;gap:12px;align-items:center;padding-top:12px}#now p{line-height:1.35;min-height:4.05em;display:flex;flex-direction:column;justify-content:center}#now b{display:block}#now span{font-size:15px;color:var(--mut)}
+#play{height:52px;background:#c8361a;color:#fff;display:grid;place-items:center}#play::before{content:"";border:9px solid transparent;border-left:15px solid;border-right:0;margin-left:3px}#play.on::before{border:0;width:16px;height:18px;border-inline:5px solid;margin:0}
+#t{width:100%;height:44px;margin:0;accent-color:#c8361a;cursor:pointer}
+.seg{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin-top:4px}.seg button{padding:4px 2px;font-weight:700}.seg button[aria-pressed=true]{background:var(--on);color:var(--ons)}
+#key{display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:center;font-size:14px;color:var(--mut);margin-top:14px}#key i{height:10px;border-radius:5px}
+.s{font-size:14px;color:var(--mut);margin-top:6px}
+section{padding-block:30px;border-top:1px solid var(--line)}#lead1{margin-top:26px}section>p{margin-top:8px}
+.dy{display:grid;grid-template-columns:74px 1fr;gap:2px 12px;padding:12px 0;border-bottom:1px solid var(--line)}.dy>b{line-height:1.25}.dy>b small{display:block;font-weight:400;font-size:13px;color:var(--mut)}
+.rg{position:relative;height:24px;margin:0 50px 0 46px}.rg i{position:absolute;top:7px;height:10px;border-radius:5px;background:var(--bar)}.rg span{position:absolute;top:0;line-height:24px;font-weight:700;white-space:nowrap}
+.vt{grid-column:2;display:flex;align-items:center;gap:4px 10px;flex-wrap:wrap;font-size:14px;color:var(--mut)}.vt em{display:flex;gap:3px}.vt i{width:11px;height:11px;border-radius:50%;border:2px solid var(--pale)}.vt i.y{background:var(--bar);border-color:var(--bar)}
+#cv{margin-top:18px;position:relative;touch-action:pan-y}#cv svg{display:block;width:100%;height:190px;overflow:visible}#cv text{font-size:13px;fill:var(--mut)}#tip{min-height:1.6em;font-size:15px;font-weight:700}
+.rk{margin-top:12px}.rk p{display:flex;justify-content:space-between;gap:8px}.rk p b small,.rk p small{font-weight:400;font-size:14px;color:var(--mut)}.rk i{display:block;height:12px;border-radius:0 4px 4px 0;background:var(--pale)}.rk i.a{background:var(--bar)}.rk i.z{background:var(--hot)}
+.st{display:flex;gap:2px}.st i{height:14px;border-radius:2px}.st .h{background:var(--bar)}.st .m{background:var(--pale)}.st .f{background:var(--hot)}
+.lg{font-size:14px;color:var(--mut);margin-top:12px}.lg i{display:inline-block;width:11px;height:11px;border-radius:2px;margin-right:5px}.lg span{margin-right:14px;white-space:nowrap}
+.bn{display:grid;grid-template-columns:1fr auto;gap:2px 10px;margin-top:10px;align-items:baseline}.bn i{grid-column:1/-1;height:12px;background:var(--soft);border-radius:4px;overflow:hidden}.bn u{display:block;height:100%;background:var(--bar)}h3{font-size:17px;margin:26px 0 0}
+ul{padding-left:20px;margin-top:10px}li{margin-top:7px}a{color:inherit}
+</style></head><body>
+<header class="w" id="hd"><div id="top"><span>예보 심판</span><select id="city" aria-label="도시"></select></div><h1 id="h1" aria-live="polite">예보 성적을 불러오고 있습니다</h1><p id="sub"></p></header>
+<div id="stage" role="img" aria-label="최근 30일 예보 오차를 모델별 레인에 막대로 세운 3D 그림"><p id="msg">3D 트랙을 준비하고 있습니다</p></div>
+<main class="w">
+<div id="now"><button id="play" aria-label="재생"></button><p aria-live="off"><b id="n1"></b><span id="n2"></span></p></div>
+<input type="range" id="t" min="1" max="30" step="1" value="30" aria-label="날짜">
+<div class="seg" id="lead" role="group" aria-label="며칠 앞 예보"></div>
+<div id="key"><span>오차 0℃</span><i id="kb"></i><span>4℃ 이상</span></div>
+<p class="s">막대 하나가 하루치 오차입니다. 낮고 밝을수록 잘 맞힌 날이고, 앞쪽 레인일수록 성적이 좋습니다. 빈칸은 예보나 관측이 하나라도 빠져 모두 채점하지 않은 날입니다.</p>
+<section id="lead1"><h2 id="fh"></h2><p id="fs"></p><div id="days"></div><div id="cv"></div><p id="tip"></p><p class="s">파란 선은 보정 예보, 옅은 띠는 보정한 모델들이 갈리는 폭입니다. 그림을 짚으면 시각별 기온이 나옵니다.</p></section>
+<section><h2 id="rh"></h2><p id="rs"></p><div id="rank"></div></section>
+<section><h2 id="wh"></h2><p id="ws"></p><div id="votes"></div><h3>모델별 성적</h3><div id="wet"></div><p class="lg"><span><i style="background:var(--bar)"></i>맞힌 비</span><span><i style="background:var(--pale)"></i>놓친 비</span><span><i style="background:var(--hot)"></i>헛예보</span></p></section>
+<section><h2>보정은 정말 도움이 될까요</h2><p id="gs"></p><div id="gain"></div></section>
+<section><h2>채점 방법과 자료</h2><ul id="src"></ul></section>
+</main>
+<script type="module">
+const $=i=>document.getElementById(i),calm=matchMedia('(prefers-reduced-motion:reduce)').matches,N=30;
+const S={c:0,d:0,t:N};let D,V,view,playing=false,raf=0,last=0,geo=null;
+try{const o=JSON.parse(localStorage.judge||'{}');if(o.c>=0&&o.c<12)S.c=o.c|0;if(o.d>=0&&o.d<5)S.d=o.d|0}catch{}
+const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+const num=(x,k=1)=>x.toFixed(k).replace(/^-(0(\.0+)?)$/,'$1').replace('-','−'),deg=(x,k=1)=>num(x,k)+'℃',pct=x=>Math.round(x*100)+'%';
+const josa=(w,a,b)=>{const c=(w.charCodeAt(w.length-1)-0xAC00)%28;return w+(c>0?a:b)},ga=w=>w==='유럽 AI'?w+'가':josa(w,'이','가');
+const AH=['하루','이틀','사흘','나흘','닷새'],WD='일월화수목금토',D8=864e5;
+const ymd=s=>Date.parse(s+'T00:00:00Z'),md=t=>{const d=new Date(t);return`${d.getUTCMonth()+1}월 ${d.getUTCDate()}일`},wd=t=>WD[new Date(t).getUTCDay()]+'요일';
+const today=()=>Math.floor((Date.now()+9*36e5)/D8)*D8;
+// 오차 색: 0~4℃
+const CS=[[0xff,0xf4,0xcf],[0xff,0xc8,0x5c],[0xf7,0x86,0x32],[0xcf,0x33,0x22],[0x74,0x0d,0x22]];
+const hue=e=>{const x=Math.min(3.999,Math.max(0,e)),i=Math.floor(x),f=x-i;return CS[i].map((a,n)=>a+(CS[i+1][n]-a)*f)};
+$('kb').style.background=`linear-gradient(90deg,${CS.map(c=>`rgb(${c})`).join(',')})`;
+const get=async u=>{const r=await fetch(u);if(!r.ok)throw Error(u);return r.json()};
+const nm=i=>i===9?'보정 예보':D.models[i][0],sc=()=>D.score[S.d][S.c+1],row=()=>[9,...sc().order];
+
+function show(){
+  const s=sc(),c=D.city[S.c],[a,b]=s.order,A=nm(a),stale=today()>ymd(D.obs_to)+3*D8;
+  $('h1').textContent=s.sure?`${c}의 기온은 ${A} 예보가 가장 잘 맞힙니다`:`${c}의 기온은 ${josa(A,'과','와')} ${nm(b)} 예보가 선두를 다툽니다`;
+  $('sub').textContent=(stale?`${md(ymd(D.obs_to))}까지의 오래된 성적입니다. `:'')+`최근 30일, ${AH[S.d]} 앞 예보의 평균 오차는 ${A} ${deg(s.m[a],2)}, 이 성적으로 고친 보정 예보는 ${deg(s.m[9],2)}입니다.`;
+  [...$('lead').children].forEach((e,i)=>e.setAttribute('aria-pressed',i===S.d));
+  days();rank();wet();gain();try{localStorage.judge=JSON.stringify({c:S.c,d:S.d})}catch{}
+  view?.set();seek(S.t)}
+function seek(t){S.t=t;const k=Math.max(0,Math.min(N-1,Math.ceil(t)-1)),s=sc(),day=ymd(D.win[0])+k*D8;$('t').value=k+1;$('t').setAttribute('aria-valuetext',md(day));
+  const v=s.order.map(i=>[i,s.d[i][k]]).filter(x=>x[1]!=null).sort((a,b)=>a[1]-b[1]);
+  $('n1').textContent=`${md(day)} ${wd(day)}`;
+  if(!v.length)$('n2').textContent='빠진 예보나 관측이 있어 채점하지 않은 날입니다.';
+  else{const lo=v[0][1],hi=v.at(-1)[1],w=v.filter(x=>x[1]===lo).map(x=>nm(x[0]));$('n2').textContent=`${w.slice(0,2).join(', ')}${w.length>2?` 등 ${w.length}개`:''} ${deg(lo/10)}로 1등, ${nm(v.at(-1)[0])} ${deg(hi/10)}로 꼴찌. 보정 예보 ${deg(s.d[9][k]/10)}`}
+  view?.draw()}
+function stop(){playing=false;cancelAnimationFrame(raf);$('play').classList.remove('on');$('play').setAttribute('aria-label','재생')}
+function start(){if(S.t>=N)S.t=0;playing=true;last=0;$('play').classList.add('on');$('play').setAttribute('aria-label','멈춤');raf=requestAnimationFrame(tick)}
+function tick(n){if(!playing)return;const dt=last?Math.min(.1,(n-last)/1000):0;last=n;const t=Math.min(N,S.t+dt*5);seek(t);if(t>=N)stop();else raf=requestAnimationFrame(tick)}
+
+function days(){
+  const c=S.c,t0=today(),b0=ymd(D.first),list=D.fc[c].map((f,i)=>({...f,i,t:b0+i*D8})).filter(f=>f.t>=t0&&f.hi!=null),box=$('days');
+  $('fh').textContent=list.length?`${D.city[c]} 보정 예보`:'새 예보를 기다리고 있습니다';$('cv').hidden=$('tip').hidden=!list.length;
+  if(!list.length){box.replaceChildren();$('fs').textContent=`마지막 예보는 ${md(ymd(D.base))} 밤 9시에 출발한 것이라 이미 지났습니다.`;$('cv').replaceChildren();$('tip').textContent='';return}
+  $('fs').textContent=`${md(ymd(D.base))} 밤 9시에 출발한 모델 ${D.models.length-D.missing.length}개의 예보를 고쳐서 섞었습니다. ${list.length>1?`${list[0].t===t0?'오늘':md(list[0].t)} 최고기온은 열 번 중 여덟 번 ±${deg(D.band[list[0].i][0])} 안에 들고, ${md(list.at(-1).t)}은 ±${deg(D.band[list.at(-1).i][0])}로 넓어집니다.`:''}`;
+  const lo=Math.min(...list.map(f=>f.lo)),hi=Math.max(...list.map(f=>f.hi)),r=Math.max(1,hi-lo);
+  box.replaceChildren(...list.map(f=>{const n=(f.t-t0)/D8,e=el('div','dy'),h=el('b','',n===0?'오늘':n===1?'내일':n===2?'모레':wd(f.t));h.append(el('small','',md(f.t)));
+    const g=el('div','rg'),i=el('i'),y=Math.max(3,(f.hi-lo)/r*100),x=Math.min(y-3,(f.lo-lo)/r*100);i.style.cssText=`left:${x}%;width:${y-x}%`;const p=el('span','',deg(f.lo,0)),q=el('span','',deg(f.hi,0));p.style.right=`calc(${100-x}% + 6px)`;q.style.left=`calc(${y}% + 6px)`;g.append(i,p,q);
+    const w=f.wet.filter(z=>z!=null),yes=w.filter(z=>z>=1).length,v=el('div','vt'),d=el('em');for(let k=0;k<w.length;k++)d.append(el('i',k<yes?'y':''));d.setAttribute('aria-hidden','true');
+    const bn=V&&V.rain[f.i].bins.find(z=>f.v>=z[0]&&f.v<z[1]);v.append(d,el('span','',(yes?`${w.length}개 중 ${yes}개가 비나 눈`:'비나 눈 예보 없음')+(bn&&bn[2]>=20?`, 이럴 때 온 비율 ${pct(bn[3]/bn[2])}`:'')));
+    e.append(h,g,v);return e}));
+  curve(list)}
+function curve(list){geo=list;const w=$('cv').clientWidth||340,H=190,h=list.flatMap(f=>f.h),a=list.flatMap(f=>f.a),z=list.flatMap(f=>f.z),n=h.length,lo=Math.min(...a),hi=Math.max(...z),x=i=>30+i/(n-1)*(w-34),y=v=>12+(hi-v)/(hi-lo||1)*(H-44),P=v=>v.map((q,i)=>x(i).toFixed(1)+','+y(q).toFixed(1)).join(' ');
+  const step=hi-lo>16?10:5,g=[];for(let v=Math.ceil(lo/step)*step;v<=hi;v+=step)g.push(`<line x1="30" x2="${w}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="0" y="${y(v)+4}">${num(v,0)}</text>`);
+  const back=z.map((q,i)=>x(n-1-i).toFixed(1)+','+y(z[n-1-i]).toFixed(1)).join(' ');
+  $('cv').innerHTML=`<svg role="img" aria-label="시각별 보정 예보 기온">${g.join('')}${list.map((f,i)=>`<line x1="${x(i*24)}" x2="${x(i*24)}" y1="6" y2="${H-26}" stroke="var(--line)"/><text x="${x(i*24)+4}" y="${H-8}">${new Date(f.t).getUTCDate()}일</text>`).join('')}<polygon points="${P(a)} ${back}" fill="var(--pale)" opacity=".7"/><polyline points="${P(h)}" fill="none" stroke="var(--bar)" stroke-width="2.5" stroke-linejoin="round"/><line id="cx" y1="6" y2="${H-26}" stroke="var(--hot)" stroke-width="2"/><circle id="cd" r="5" fill="var(--hot)" stroke="var(--bg)" stroke-width="2"/></svg>`;
+  const pick=i=>{i=Math.max(0,Math.min(n-1,i));$('cx').setAttribute('x1',x(i));$('cx').setAttribute('x2',x(i));$('cd').setAttribute('cx',x(i));$('cd').setAttribute('cy',y(h[i]));const f=list[Math.floor(i/24)];$('tip').textContent=`${md(f.t)} ${i%24}시 ${deg(h[i])} (모델 폭 ${num(a[i])}~${deg(z[i])})`};
+  $('cv').onpointerdown=$('cv').onpointermove=e=>pick(Math.round((e.clientX-$('cv').getBoundingClientRect().left-30)/(w-34)*(n-1)));
+  const now=Math.floor((Date.now()+9*36e5-list[0].t)/36e5);pick(now>=0&&now<n?now:15)}
+function rank(){const s=sc(),all=D.score[S.d][0],top=Math.max(...s.order.map(i=>s.m[i])),out=D.models.map((_,i)=>i).filter(i=>!s.order.includes(i)),o=[9,...s.order];
+  $('rh').textContent=`${AH[S.d]} 앞 기온 순위`;
+  const [a,b]=s.order;$('rs').textContent=(s.sure?`1위 ${josa(nm(a),'과','와')} 2위 ${nm(b)}의 차이는 우연으로 보기 어렵습니다. `:`1위 ${josa(nm(a),'과','와')} 2위 ${nm(b)}의 차이는 우연일 수 있어 순위가 바뀔 수 있습니다. `)+`${D.city[S.c]}에서 ${s.n}일을 채점한 평균 오차이고, 괄호는 12개 도시 평균입니다.`+(out.length?` ${out.map(nm).join(', ')}은(는) ${AH[S.d]} 앞 자료가 모자라 뺐습니다.`:'');
+  $('rank').replaceChildren(...o.map((i,k)=>{const e=el('div','rk'),p=el('p'),l=el('b','',k?`${k}. ${nm(i)} `:'보정 예보 ');l.append(el('small','',k?D.models[i][1]:'아래 9개를 고쳐서 섞은 것'));const r=el('b','',deg(s.m[i],2)+' ');r.append(el('small','',`(${num(all.m[i],2)})`));p.append(l,r);const q=el('i',k?(k===1?'a':''):'z');q.style.width=s.m[i]/top*100+'%';e.append(p,q);return e}))}
+function wet(){if(!V)return;const r=V.rain[S.d],all=r.bins.at(-1),none=r.bins[0],B=['한 모델도 예보하지 않은 날','일부만 예보한 날','절반쯤 예보한 날','대부분 예보한 날','모든 모델이 예보한 날'];
+  $('wh').textContent=`모두가 비라고 하면 ${pct(all[3]/all[2])} 왔습니다`;
+  $('ws').textContent=`${AH[S.d]} 앞 예보를 12개 도시에서 ${r.days}일 동안 채점했습니다. 하루 1mm 이상 온 것이 ${r.wet}번입니다. 아무도 예보하지 않은 ${none[2]}번 가운데 실제로 온 것은 ${none[3]}번입니다. 표결은 절반 이상이 비라고 하면 비로 봅니다.`;
+  $('votes').replaceChildren(...r.bins.map((b,i)=>{const e=el('div','bn'),q=el('i'),u=el('u');u.style.width=(b[2]?b[3]/b[2]*100:0)+'%';q.append(u);e.append(el('span','',B[i]),el('b','',b[2]?`${b[2]}번 중 ${b[3]}번`:'없음'),q);return e}));
+  const L=Object.entries(r.models).map(([k,v])=>[D.models.find(m=>m[1]===k)[0],v]).sort((a,b)=>b[1].ets-a[1].ets);L.unshift(['표결로 정하면',r.vote]);const m=Math.max(...L.map(([,v])=>v.hit+v.miss+v.false));
+  $('wet').replaceChildren(...L.map(([k,v],i)=>{const e=el('div','rk'),p=el('p');p.append(el('b','',i?`${i}. ${k}`:k),el('small','',`맞힘 ${v.hit}, 놓침 ${v.miss}, 헛예보 ${v.false}`));const s=el('div','st');for(const[c,n]of[['h',v.hit],['m',v.miss],['f',v.false]]){const q=el('i',c);q.style.width=n/m*100+'%';s.append(q)}e.append(p,s);return e}))}
+function gain(){if(!V)return;const g=V.temp[S.d],who=k=>D.models.find(m=>m[1]===k)[0],b=who(g.best),c=who(g.best_cor),d=1-g.blend/g.raw[g.best],sure=g.vs_best[0]>0,s2=g.vs_cor[0]>0;
+  $('gs').textContent=`${md(ymd(V.first))}부터 ${g.days}일, 12개 도시에서 그날까지 알 수 있던 관측만 써서 다시 예보해 봤습니다. ${AH[S.d]} 앞 보정 예보는 가장 좋은 원래 예보(${b})보다 오차가 ${pct(d)} 작습니다. `+(sure?'우연으로 보기 어려운 차이입니다. ':'다만 이만한 차이는 우연일 수 있습니다. ')+(s2?`${c} 하나만 고쳐 쓰는 것보다도 조금 낫습니다.`:`${c} 하나만 고쳐 쓰는 것과는 뚜렷한 차이가 없습니다.`);
+  const L=[['전날과 같다고 볼 때',g.persist],[`${b} 원래 예보`,g.raw[g.best]],['모든 모델 단순 평균',g.mean],['지난 30일 1위를 믿기',g.pick],[`${c}만 보정`,g.cor[g.best_cor]],['보정 예보',g.blend]],m=Math.max(...L.map(x=>x[1]));
+  $('gain').replaceChildren(...L.map(([k,v],i)=>{const e=el('div','rk'),p=el('p'),q=el('i',i===5?'z':'');p.append(el('span','',k),el('b','',deg(v,2)));q.style.width=v/m*100+'%';e.append(p,q);return e}))}
+
+// 3D 트랙: 앞에서부터 보정 예보, 1위, 2위…
+async function three(){
+  const T=await import('./three.module.js'),box=$('stage'),R=new T.WebGLRenderer({antialias:true,powerPreference:'low-power'});
+  R.setPixelRatio(Math.min(2,devicePixelRatio));R.shadowMap.enabled=true;R.shadowMap.type=T.PCFShadowMap;R.shadowMap.autoUpdate=false;box.prepend(R.domElement);
+  const X=new T.Scene(),cam=new T.PerspectiveCamera(20,1,1,400),LS=3.1,HS=2.3,LX=9.5,L=10;X.background=new T.Color('#1c5aa6');
+  X.add(new T.HemisphereLight('#fff','#7fa3d0',2.1));const sun=new T.DirectionalLight('#fff',2.2);sun.position.set(-14,34,16);sun.target.position.set(12,0,-14);sun.castShadow=true;sun.shadow.mapSize.set(2048,1024);Object.assign(sun.shadow.camera,{left:-30,right:30,top:26,bottom:-26,near:1,far:90});sun.shadow.bias=-.0006;sun.shadow.normalBias=.04;X.add(sun,sun.target);
+  const flat=(w,d,c,x,y,z)=>{const m=new T.Mesh(new T.PlaneGeometry(w,d),new T.MeshLambertMaterial({color:c}));m.rotation.x=-Math.PI/2;m.position.set(x,y,z);m.receiveShadow=true;X.add(m);return m};
+  flat(400,300,'#1c5aa6',0,-.02,0);flat(N+LX+1,LS,'#123f77',(N-LX)/2,0,0);
+  for(let i=0;i<=L;i++)flat(N+LX+1,.13,'#fff',(N-LX)/2,.01,LS/2-i*LS);
+  const dot=new T.InstancedMesh(new T.BoxGeometry(.84,1,LS*.5).translate(0,.5,0),new T.MeshLambertMaterial(),L*N);dot.castShadow=dot.receiveShadow=true;dot.frustumCulled=false;X.add(dot);
+  const cur=new T.Mesh(new T.PlaneGeometry(1,L*LS),new T.MeshBasicMaterial({color:'#fff',transparent:true,opacity:.28,depthWrite:false}));cur.rotation.x=-Math.PI/2;cur.position.set(0,.03,LS/2-L*LS/2);X.add(cur);
+  const M=new T.Matrix4(),q=new T.Quaternion(),p=new T.Vector3(),sz=new T.Vector3(),col=new T.Color(),v=new T.Vector3();
+  let H=new Float32Array(L*N),A=H,B=H,t0=0,anim=0,labs=[],ax=[];
+  const goal=()=>{const s=sc(),o=row(),h=new Float32Array(L*N).fill(-1);o.forEach((i,l)=>s.d[i].forEach((e,k)=>{h[l*N+k]=e==null?-1:e/10}));return h};
+  const lab=(c,x)=>{const e=el('div','lab'+c,x);box.append(e);return e},put=(e,x,y,z,ox=0,oy=0)=>{v.set(x,y,z).project(cam);const w=e.offsetWidth,W=box.clientWidth,a=(v.x+1)/2*W-ox*w;e.style.transform=`translate(${Math.max(4,Math.min(W-w-4,a)).toFixed(1)}px,${((1-v.y)/2*box.clientHeight-e.offsetHeight*.5+oy).toFixed(1)}px)`};
+  const draw=()=>{const f=t0?Math.min(1,(performance.now()-t0)/500):1,g=1-(1-f)**3;
+    for(let n=0;n<L*N;n++){const k=n%N,l=(n-k)/N,a=Math.max(0,A[n]),b=Math.max(0,B[n]);H[n]=a+(b-a)*g;const up=Math.max(0,Math.min(1,S.t-k)),e=H[n],on=B[n]>=0||f<1&&A[n]>=0;
+      p.set(k+.5,0,-l*LS);if(on&&up)sz.set(1,Math.max(.06,Math.min(6,e)*HS*up),1);else sz.setScalar(0);M.compose(p,q,sz);dot.setMatrixAt(n,M);const c=hue(e);dot.setColorAt(n,col.setRGB(c[0]/255,c[1]/255,c[2]/255,T.SRGBColorSpace))}
+    dot.instanceMatrix.needsUpdate=true;dot.instanceColor.needsUpdate=true;cur.position.x=Math.max(.5,Math.ceil(S.t)-.5);R.shadowMap.needsUpdate=true;R.render(X,cam);
+    if(f<1&&!playing){cancelAnimationFrame(anim);anim=requestAnimationFrame(draw)}};
+  const place=()=>{labs.forEach((e,l)=>put(e,-LX,0,-l*LS));ax.forEach((e,i)=>put(e,[0,N/2,N][i],0,LS*.5,[0,.5,1][i],14))};
+  const size=()=>{const w=box.clientWidth,h=box.clientHeight;if(!w)return;R.setSize(w,h,false);cam.aspect=w/h;const wide=w>700,dir=new T.Vector3(wide?.18:.07,wide?.92:1.55,1).normalize(),mid=new T.Vector3((N-LX)/2,2,-(L-1)*LS/2);
+    const pts=[[-LX-.3,0,LS*1.2],[N+.6,0,LS*1.2],[-LX-.3,0,-(L-.4)*LS],[N+.6,0,-(L-.4)*LS],[N,4*HS,-(L-1)*LS],[0,4*HS,-(L-1)*LS]];let lo=20,hi=390;
+    for(let i=0;i<24;i++){const r=(lo+hi)/2;cam.position.copy(mid).addScaledVector(dir,r);cam.lookAt(mid);cam.updateMatrixWorld();cam.updateProjectionMatrix();const ok=pts.every(a=>{v.set(...a).project(cam);return Math.abs(v.x)<.985&&v.y>-.93&&v.y<.97});ok?hi=r:lo=r}
+    cam.position.copy(mid).addScaledVector(dir,hi);cam.lookAt(mid);cam.updateMatrixWorld();place();draw()};
+  view={draw,stat:()=>({n:[...B].filter(x=>x>=0).length,calls:R.info.render.calls}),set(){A=H.slice();B=goal();t0=calm||playing?0:performance.now();if(!t0)A=B;labs.concat(ax).forEach(e=>e.remove());labs=row().map((i,l)=>lab(l?'':' me',l?`${l} ${nm(i)}`:nm(i)));ax=[0,N/2,N-1].map(k=>lab('',md(ymd(D.win[0])+k*D8)));place()}};
+  R.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();labs.concat(ax).forEach(e=>e.remove());R.domElement.remove();plain()});
+  $('msg').hidden=true;view.set();new ResizeObserver(size).observe(box);size()}
+// 3D를 쓸 수 없을 때: 같은 자료를 평면 칸으로
+function plain(){const c=document.createElement('canvas'),box=$('stage');box.prepend(c);$('msg').hidden=true;
+  view={stat:()=>({flat:1}),set(){this.draw()},draw(){const w=box.clientWidth,h=box.clientHeight,r=Math.min(2,devicePixelRatio);c.width=w*r;c.height=h*r;const g=c.getContext('2d');g.scale(r,r);g.fillStyle='#1c5aa6';g.fillRect(0,0,w,h);const s=sc(),o=row(),x0=92,cw=(w-x0-12)/N,ch=(h-34)/o.length;g.font='600 13px system-ui';g.textBaseline='middle';
+    o.forEach((i,l)=>{const y=6+l*ch;g.fillStyle='#fff';g.fillText((l?l+' ':'')+nm(i),10,y+ch/2);s.d[i].forEach((e,k)=>{if(e==null||k>=S.t)return;g.fillStyle=`rgb(${hue(e/10)})`;g.fillRect(x0+k*cw,y,cw-1,ch-3)})});
+    g.fillStyle='#fff';g.fillText(md(ymd(D.win[0])),x0,h-14);g.textAlign='right';g.fillText(md(ymd(D.win[1])),w-12,h-14);g.strokeStyle='#fff';g.lineWidth=2;g.strokeRect(x0+(Math.max(1,Math.ceil(S.t))-1)*cw-1,4,cw,ch*o.length)}};
+  new ResizeObserver(()=>view.draw()).observe(box);view.draw()}
+
+try{
+  [D,V]=await Promise.all([get('data.json?'+Math.floor(Date.now()/6e5)),get('verification.json?'+Math.floor(Date.now()/6e5)).catch(()=>null)]);
+  D.city.forEach((c,i)=>$('city').append(new Option(c,i)));$('city').value=S.c;
+  AH.forEach((a,i)=>{const b=el('button','',a+' 앞');b.onclick=()=>{S.d=i;show()};$('lead').append(b)});
+  $('city').onchange=e=>{S.c=+e.target.value;show()};
+  $('t').oninput=e=>{stop();seek(+e.target.value)};$('play').onclick=()=>playing?stop():start();
+  // 그림을 옆으로 밀면 날짜가 바뀐다
+  let grab=null;const st=$('stage');st.onpointerdown=e=>{grab=[e.clientX,S.t]};addEventListener('pointerup',()=>grab=null);addEventListener('pointercancel',()=>grab=null);
+  st.onpointermove=e=>{if(!grab||Math.abs(e.clientX-grab[0])<6)return;stop();seek(Math.max(1,Math.min(N,Math.round(grab[1]+(e.clientX-grab[0])/st.clientWidth*40))))};
+  const li=(...x)=>{const e=el('li');e.append(...x);return e},a=(t,h)=>{const e=el('a','',t);e.href=h;return e};
+  $('src').append(li('모든 모델에서 매일 밤 9시에 출발한 예보만 비교합니다. 새벽 3시, 오전 9시, 오후 3시, 밤 9시 기온으로 채점합니다. 모든 모델이 직접 내놓는 시각이라 어느 쪽도 손해 보지 않습니다.'),
+    li('격자와 관측소의 높이 차이는 100m에 0.65℃로 맞춘 뒤 채점합니다.'),li('보정은 최근 30일 동안 그 도시, 그 시각에 치우친 만큼을 빼고, 오차가 작은 모델에 더 큰 무게를 주는 방식입니다. 30일치 자료만 쓰므로 날씨가 갑자기 바뀌는 철에는 늦게 따라갑니다.'),
+    li('최고·최저기온은 정시 기온에서 고른 값이라 기상청 발표와 조금 다를 수 있습니다.'),li('비 채점의 기준은 하루 1mm입니다. 6시간 간격 모델은 자정에 걸친 비를 시간 비율로 나눴습니다.'),
+    li('기상청 예보는 아직 채점하지 못합니다. 기상청 모델은 이 저장소에서 2026년 4월에 끊겼고, 단기예보 자료는 별도 이용 신청이 필요합니다.'),
+    li('예보: ',a('Open-Meteo 공개 저장소','https://github.com/open-meteo/open-data'),' (CC BY 4.0). 원자료는 ECMWF, NOAA, DWD, JMA, 영국 기상청, 캐나다 기상청, 프랑스 기상청, 중국 기상국.'),
+    li('관측: 기상청이 국제 전문으로 보내는 지상관측, ',a('ogimet.com','https://www.ogimet.com')),li(`마지막 계산 ${md(Date.parse(D.made)+9*36e5)} ${new Date(Date.parse(D.made)+9*36e5).getUTCHours()}시, 관측은 ${md(ymd(D.obs_to))}까지.`));
+  S.t=calm?N:0;show();new ResizeObserver(()=>geo&&!$('cv').hidden&&curve(geo)).observe(document.querySelector('main'));
+  try{await three()}catch(e){console.warn(e);$('stage').querySelectorAll('canvas,.lab').forEach(e=>e.remove());plain()}
+  window.__judge={S,D,V,view};if(!calm)start();
+}catch(e){console.warn(e);$('h1').textContent='예보 성적을 불러오지 못했습니다';$('sub').textContent='잠시 뒤 다시 열어 주세요.';document.querySelector('main').hidden=$('stage').hidden=true;window.__judge={fail:1}}
+</script></body></html>
