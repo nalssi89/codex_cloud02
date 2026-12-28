@@ -16,3 +16,7 @@
 ## 파일
 
 `fetch_obs.py` 기상청 일자료, `fetch_seas.py` 계절예측(`history`를 붙이면 과거 전체), `drought.py`·`temp.py` 계산, `verify.py` 채점, `build.py` 화면 자료, `tests/` 독립 재계산과 화면 점검.
+
+## 여러 기관을 섞지 않은 까닭
+
+`tests/compare_centres.py`로 다음 달 전국 기온을 견주면 ECMWF 하나가 가장 나았습니다. 프랑스, 이탈리아, 독일, 캐나다는 단독으로 3~6% 나쁘고, 다섯 기관 평균도 2% 나빴습니다(95% 범위 −3~0%). 미국 NCEP는 자료를 받지 못해 시험하지 않았습니다.

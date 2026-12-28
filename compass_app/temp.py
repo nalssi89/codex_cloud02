@@ -5,7 +5,7 @@ from scipy import stats
 import drought, fetch_obs, fetch_seas
 
 MODE = "both"   # 화면에 쓰는 방식: 온난화 추세 + 계절예측
-# 화면에 쓰는 기관. 프랑스·이탈리아를 더한 단순 평균은 ECMWF 하나보다 낫지 않았다(-1%, 95% 범위 -4~2%).
+# 화면에 쓰는 기관. ECMWF·프랑스·이탈리아·독일·캐나다 단순 평균은 ECMWF 하나보다 낫지 않았다(-2%, 95% 범위 -3~0%).
 USE = ["ecmwf"]
 SEASON = lambda m: [(m - 2) % 12 + 1, m, m % 12 + 1]   # 앞뒤 한 달씩 묶어 표본을 늘린다
 
