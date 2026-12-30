@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8">
+<title>공기의 여행</title>
+<meta name="claude:search" content="우리나라 12개 도시의 하늘에 있는 공기가 지난 이틀 동안 지나온 길을 3D 지구 위에서 자동으로 재생하는 날씨 앱. 도시, 도착 시각, 높이를 고르면 출발지와 기온·수증기·높이 변화, 두 예보 모델의 일치 정도를 보여 준다. air trajectory, back trajectory, HYSPLIT, 3D globe.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fffdf6,#0e2327);--ink:light-dark(#14282d,#f0f1e8);--mut:light-dark(#4d6166,#a9bcbd);--line:light-dark(#d9ddd2,#29454a);--soft:light-dark(#e6eee9,#1b383d);--sea:light-dark(#8fc3cd,#2f6f7c);--on:light-dark(#14282d,#f0f1e8);--ons:light-dark(#fffdf6,#0e2327);--ec:light-dark(#22489c,#8db4ff);--us:light-dark(#a3461c,#f2a071)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Apple SD Gothic Neo",Pretendard,"Noto Sans KR",system-ui,sans-serif;overflow-x:clip;word-break:keep-all;overflow-wrap:anywhere}
+h1,h2,p{margin:0}h1{font-size:clamp(25px,6.7vw,42px);line-height:1.18;font-weight:800;letter-spacing:-.025em;text-wrap:balance;min-height:2.36em}
+h2{font-size:24px;line-height:1.25;font-weight:800;letter-spacing:-.015em}
+button,select{font:inherit;color:inherit;min-height:44px;border:0;border-radius:8px;cursor:pointer;background:var(--soft)}
+:focus-visible{outline:3px solid #d0392b;outline-offset:2px}
+.w{max-width:760px;margin:auto;padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right))}
+#hd{padding-top:calc(10px + env(safe-area-inset-top,0px));padding-bottom:12px}
+#bar{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;font-weight:700}
+#city{padding:0 12px;font-weight:700}
+#sub{margin-top:6px;color:var(--mut);min-height:1.55em}
+#stage{position:relative;height:min(47svh,470px);min-height:300px;overflow:hidden;touch-action:pan-y;background:#dff0ee;color:#14282d;max-width:1100px;margin:auto}
+#stage canvas{position:absolute;inset:0;width:100%!important;height:100%!important;display:block}
+.lab{position:absolute;left:0;top:0;white-space:nowrap;pointer-events:none;font-size:14px;line-height:1.2;visibility:hidden}
+.lab.pt{font-weight:800;background:#fffdf6;border-radius:5px;padding:3px 7px}.lab.land{font-size:13px;color:#3f4f4a}
+#msg{position:absolute;inset:auto 16px 16px;margin:auto;text-align:center}
+#now{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding-block:10px 2px;font-variant-numeric:tabular-nums}#now b{display:block;font-size:18px;line-height:1.3}#now span{font-size:14px;color:var(--mut)}
+#ctl{display:grid;grid-template-columns:52px 1fr;gap:12px;align-items:center}
+#play{height:52px;background:#d0392b;color:#fff;display:grid;place-items:center}#play::before{content:"";border:9px solid transparent;border-left:15px solid;border-right:0;margin-left:3px}#play.on::before{border:0;width:16px;height:18px;border-inline:5px solid;margin:0}
+#t{width:100%;height:44px;margin:0;accent-color:#d0392b;cursor:pointer}
+.seg{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:10px}.seg button{line-height:1.25;padding:6px 4px;font-weight:700}.seg small{display:block;font-weight:400;font-size:13px}.seg button[aria-pressed=true]{background:var(--on);color:var(--ons)}
+#key{display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:center;font-size:14px;color:var(--mut);margin-top:14px}#key i{height:10px;border-radius:5px}
+#key+p{font-size:14px;color:var(--mut);margin:4px 0 26px}
+section{padding-block:30px;border-top:1px solid var(--line)}section>p{margin-top:8px}
+.ch{margin-top:20px}.ch div{display:flex;justify-content:space-between;align-items:baseline;gap:8px}.ch b{font-size:18px;font-variant-numeric:tabular-nums}
+.ch svg{display:block;width:100%;height:74px;overflow:visible}.ax{display:flex;justify-content:space-between;font-size:14px;color:var(--mut);margin-top:6px}
+#cmp{margin-top:18px}.rg{margin-top:14px}.rg p{display:flex;justify-content:space-between;font-weight:700}.rg i{display:block;height:11px;border-radius:0 3px 3px 0;margin-top:3px}
+.lg{font-size:14px;color:var(--mut)}.lg i{display:inline-block;width:11px;height:11px;border-radius:2px;margin:0 5px 0 0}.lg span{margin-right:14px}
+ul{padding-left:20px;margin:10px 0 0}li{margin-top:7px}a{color:inherit}.s{font-size:14px;color:var(--mut)}
+</style></head><body>
+<header class="w" id="hd"><div id="bar"><span>공기의 여행</span><select id="city" aria-label="도시"></select></div><h1 id="h1" aria-live="polite">공기가 지나온 길을 불러오고 있습니다</h1><p id="sub"></p></header>
+<div id="stage" role="img" aria-label="지구 위에 그린 공기의 경로"><p id="msg">3D 지구를 준비하고 있습니다</p></div>
+<main class="w">
+<div id="now"></div>
+<div id="ctl"><button id="play" aria-label="재생"></button><input type="range" id="t" min="0" max="48" step="0.25" value="48" aria-label="도착까지 남은 시간"></div>
+<div class="seg" id="arr" role="group" aria-label="도착 시각"></div>
+<div class="seg" id="hgt" role="group" aria-label="높이"></div>
+<div id="key"><span>−40℃</span><i id="kb"></i><span>20℃</span></div>
+<p>색은 그때의 공기 온도입니다. 굵은 선은 대표 경로, 가는 선은 도시 둘레 25곳의 경로, 검은 점선은 미국 자료로 계산한 길입니다.</p>
+<section><h2>오는 동안 이렇게 바뀌었습니다</h2><p id="story"></p><div id="charts"></div><div class="ax"><span>이틀 전</span><span>하루 전</span><span>도착</span></div><p class="lg" style="margin-top:8px"><span><i style="background:var(--sea)"></i>바다 위를 지난 때</span></p></section>
+<section><h2>얼마나 확실한가요</h2><p id="sure"></p><div id="cmp"></div><p class="lg" style="margin-top:14px"><span><i style="background:var(--ec)"></i>유럽 자료 25개 경로</span><span><i style="background:var(--us)"></i>미국 자료 25개 경로</span></p><p class="s" id="ver" style="margin-top:16px"></p></section>
+<section><h2>읽는 법과 자료</h2><ul id="src"></ul></section>
+</main>
+<script type="module">
+const $=i=>document.getElementById(i),calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const S={c:0,k:0,h:1,t:48,yaw:0},H=3600e3;let I,M,V,J,D,view,cache={},raf=0,playing=false,last=0,base0=0,stale=false;
+try{const o=JSON.parse(localStorage.air||'{}');if(o.c>=0)S.c=o.c|0;if(o.h>=0)S.h=o.h|0}catch{}
+const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+const num=(x,d=0)=>x.toFixed(d).replace(/^-(0(\.0+)?)$/,'$1').replace('-','−'),deg=x=>num(x)+'℃',man=x=>Math.round(x).toLocaleString('ko-KR');
+const kst=t=>{const d=new Date(t+9*H),h=d.getUTCHours();return{d:`${d.getUTCMonth()+1}월 ${d.getUTCDate()}일`,h:h===0?'자정':h===12?'낮 12시':`${h<12?'오전':'오후'} ${h%12}시`}},when=t=>{const k=kst(t);return k.d+' '+k.h},brief=t=>when(t).replace(/^\d+월 /,'');
+const josa=(w,a,b)=>{const c=(w.charCodeAt(w.length-1)-0xAC00)%28;return w+(c>0?a:b)};
+// 온도 색: −40, −20, 0, 10, 20℃
+const CS=[[-40,0x35,0x2b,0x91],[-20,0x1f,0x78,0xc4],[-2,0x12,0x92,0x8c],[8,0xd9,0x8a,0x0b],[20,0xc9,0x2f,0x2a]];
+const hue=t=>{let i=0;while(i<3&&t>CS[i+1][0])i++;const a=CS[i],b=CS[i+1],f=Math.max(0,Math.min(1,(t-a[0])/(b[0]-a[0])));return[1,2,3].map(n=>a[n]+(b[n]-a[n])*f)};
+$('kb').style.background=`linear-gradient(90deg,${CS.map(c=>`rgb(${c.slice(1)}) ${(c[0]+40)/.6}%`).join(',')})`;
+const i16=s=>new Int16Array(Uint8Array.from(atob(s),c=>c.charCodeAt()).buffer);
+const get=async u=>{const r=await fetch(u);if(!r.ok)throw Error(u);return r.json()};
+const lerp=(f,n)=>{const i=Math.min(15,Math.floor(n)),a=n-i;return f(i)*(1-a)+f(i+1)*a};
+function unpack(j){const a=i16(j.d),g=i16(j.g),n=17*25;return{...j,la:(i,m)=>a[i*25+m]/100,lo:(i,m)=>a[n+i*25+m]/50,p:(i,m)=>a[2*n+i*25+m]/10,T:(i,m)=>a[3*n+i*25+m]/10,q:(i,m)=>a[4*n+i*25+m]/100,gla:i=>g[i]/100,glo:i=>g[17+i]/50}}
+const km=p=>44.33*(1-(p/1013.25)**.1903);
+async function city(){const i=S.c;try{const d=cache[i]||=await get(`data/c${i}.json`);if(i!==S.c)return;if(d.base!==I.base){I=await get('data/index.json?'+Date.now());if(d.base!==I.base){delete cache[i];return fail()}}D=d;show(true)}catch{delete cache[i];if(i===S.c)fail()}}
+function fail(){stop();D=J=null;$('h1').textContent='공기의 경로를 불러오지 못했습니다';$('sub').textContent='잠시 뒤 다시 열어 주세요.';document.querySelector('main').hidden=true;$('stage').hidden=true}
+function show(play){
+  document.querySelector('main').hidden=false;$('stage').hidden=false;
+  const k=base0+S.k*4;J=unpack(D.j[S.h][k]);const c=I.cities[S.c][0],A=Date.parse(I.arrive[k]),top=J.from2[0],out=[top[0]];
+  if(J.gfs2[0][0]!==top[0])out.push(J.gfs2[0][0]);else if(top[1]<15&&J.from2[1])out.push(J.from2[1][0]);
+  const w=out.length>1?josa(out[0],'이나 ','나 ')+out[1]:out[0];
+  $('h1').textContent=stale?`${when(A)} ${c} 하늘의 공기는 이틀 전 ${w}에 있었습니다`:S.k?`${S.k>1?'모레':'내일'} ${c}에 올 공기의 이틀 전 위치는 ${w}입니다`:`${c} 하늘의 공기는 이틀 전 ${w}에 있었습니다`;
+  const agree=J.gfs2[0][0]===top[0];
+  $('sub').textContent=stale?'오래된 예보입니다. 새 자료를 아직 받지 못했습니다.':`${kst(A).h} 도착, 유럽과 미국 자료의 답이 ${agree?'같습니다':'다릅니다'}`;
+  [...$('arr').children].forEach((b,i)=>b.setAttribute('aria-pressed',i===S.k));[...$('hgt').children].forEach((b,i)=>b.setAttribute('aria-pressed',i===S.h));
+  story();sure(agree);try{localStorage.air=JSON.stringify({c:S.c,h:S.h})}catch{}
+  view?.set();if(play&&!calm&&view)start();else{stop();seek(48)}}
+function story(){
+  const m=J.m,T=i=>J.T(i,m),q=i=>J.q(i,m),z=i=>J.z[i],sea=J.sea.reduce((a,b,i)=>a+b*(i%16?1:.5),0)*3,dT=T(0)-T(16),dq=q(0)/Math.max(q(16),.01),dz=z(0)-z(16);
+  $('story').textContent=`대표 경로의 공기는 이틀 동안 ${man(J.km)}km를 왔습니다. 평균 시속 ${man(J.km/48)}km입니다. `+(sea<3?'거의 육지 위로만 지났습니다. ':`바다 위에서 약 ${man(sea)}시간을 보냈습니다. `)+(Math.abs(dT)<3?'기온은 크게 바뀌지 않았고, ':`기온은 ${man(Math.abs(dT))}℃ ${dT>0?'올랐고':'내렸고'}, `)+(dq>1.3?`수증기는 ${dq>10?'10배 넘게':num(dq,1).replace('.0','')+'배로'} 늘었습니다.`:dq<.77?`수증기는 ${num((1-dq)*100)}% 줄었습니다.`:'수증기는 거의 그대로입니다.')+(Math.abs(dz)>=.5?` 높이는 ${num(Math.abs(dz),1)}km ${dz<0?'내려왔습니다. 공기는 내려오면 눌려서 따뜻해집니다.':'올라갔습니다. 공기는 올라가면 부풀어 차가워집니다.'}`:'');
+  $('charts').replaceChildren(...[['기온',T,x=>deg(x),4],['수증기 (공기 1kg에)',q,x=>num(x,1)+'g',.5],['높이',z,x=>num(x,1)+'km',.6]].map(([n,f,u,pad],ci)=>{
+    const v=[...Array(17)].map((_,i)=>f(16-i)),lo=Math.min(...v),hi=Math.max(...v),mid=(lo+hi)/2,r=Math.max((hi-lo)/2,pad),y=x=>62-(x-mid+r)/(2*r)*50,x=i=>i/16*100;
+    const b=el('div','ch'),h=el('div');h.append(el('span','',n),el('b','',`${u(v[0])} → ${u(v[16])}`));b.append(h);
+    const s=J.sea.slice().reverse().map((q,i)=>q?`<rect x="${Math.max(0,x(i-.5))}" y="4" width="${x(i===0||i===16?.5:1)+.05}" height="66" fill="var(--sea)" opacity=".45"/>`:'').join('');
+    b.insertAdjacentHTML('beforeend',`<svg viewBox="0 0 100 74" preserveAspectRatio="none" aria-hidden="true">${s}<line x1="0" x2="100" y1="70" y2="70" stroke="var(--line)" vector-effect="non-scaling-stroke"/><polyline points="${v.map((q,i)=>x(i)+','+y(q)).join(' ')}" fill="none" stroke="var(--ink)" stroke-width="2.5" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><line class="cur" x1="100" x2="100" y1="4" y2="70" stroke="#d0392b" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>`);return b}))}
+function sure(agree){
+  const v=V?.h[S.h]['48'],g=J.gap[1],n=Object.fromEntries(J.from2),u=Object.fromEntries(J.gfs2),ks=[...new Set([...J.from2,...J.gfs2].map(a=>a[0]))].sort((a,b)=>(n[b]||0)+(u[b]||0)-(n[a]||0)-(u[a]||0));
+  $('sure').textContent=(agree?'두 자료 모두 같은 곳을 가리킵니다. ':'두 자료가 서로 다른 곳을 가리켜, 출발지를 하나로 말하기 어렵습니다. ')+`이틀 전 위치의 중심은 ${man(g)}km 떨어져 있습니다.`+(v?(g>v.gap90?' 평소보다 훨씬 큰 차이입니다.':g>v.gap*1.5?' 평소보다 큰 차이입니다.':' 평소 수준이거나 그보다 작은 차이입니다.'):'');
+  $('cmp').replaceChildren(...ks.slice(0,5).map(k=>{const d=el('div','rg'),p=el('p');p.append(el('span','',k),el('span','',`${n[k]||0} · ${u[k]||0}`));d.append(p);for(const[a,c]of[[n[k],'ec'],[u[k],'us']]){const i=el('i');i.style.cssText=`background:var(--${c});width:${(a||0)*4}%`;d.append(i)}return d}));
+  $('ver').textContent=v?`2026년 ${V.cases}개 날짜와 ${V.cities}개 도시로 미리 재 보니, 이 높이에서 두 자료의 이틀 전 위치는 보통 ${man(v.gap)}km, 열 번 중 한 번은 ${man(v.gap90)}km 넘게 달랐습니다. 하루 전 위치는 보통 ${man(V.h[S.h]['24'].gap)}km 달랐습니다. 실제 공기를 따라가며 잰 오차가 아니라 두 자료의 차이입니다.`:''}
+function seek(t){S.t=t;$('t').value=t;const n=(48-t)/3,m=J.m,A=Date.parse(I.arrive[base0+S.k*4]),x=t/48*100;
+  $('t').setAttribute('aria-valuetext',t===48?'도착':`도착 ${Math.round(48-t)}시간 전`);
+  const cells=[[t===48?'도착':`${Math.ceil(48-t)}시간 전`,brief(A-Math.round((48-t))*H)],[deg(lerp(i=>J.T(i,m),n)),'공기 온도'],[num(lerp(i=>J.z[i],n),1)+'km','높이']];
+  $('now').replaceChildren(...cells.map(([a,b])=>{const d=el('div');d.append(el('b','',a),el('span','',b));return d}));
+  document.querySelectorAll('.cur').forEach(l=>{l.setAttribute('x1',x);l.setAttribute('x2',x)});view?.time(t)}
+function stop(){playing=false;$('play').classList.remove('on');$('play').setAttribute('aria-label','재생')}
+function start(){playing=true;last=0;S.t=0;$('play').classList.add('on');$('play').setAttribute('aria-label','멈춤');tick()}
+function tick(){raf||=requestAnimationFrame(n=>{raf=0;if(playing){if(last)S.t=Math.min(48,S.t+Math.min(n-last,60)/1000*5);last=n;seek(S.t);if(S.t>=48)stop();else tick()}})}
+$('play').onclick=()=>{if(!J)return;if(playing)return stop();if(S.t>=48)start();else{playing=true;last=0;$('play').classList.add('on');$('play').setAttribute('aria-label','멈춤');tick()}};
+$('t').oninput=e=>{if(J){stop();seek(+e.target.value)}};
+$('city').onchange=e=>{S.c=+e.target.value;city()};
+document.addEventListener('visibilitychange',()=>{last=0;if(!document.hidden&&I&&Date.now()-Date.parse(I.made)>13*H)get('data/index.json?'+Date.now()).then(n=>{if(n.base!==I.base)location.reload()}).catch(()=>{})});
+
+const vec=(la,lo,r=1)=>{const a=la*Math.PI/180,b=lo*Math.PI/180;return[r*Math.cos(a)*Math.cos(b),r*Math.sin(a),-r*Math.cos(a)*Math.sin(b)]};
+const EX=50/6371,NAMES=[['몽골',46.5,103],['중국',33,106],['러시아',61,98],['일본',36.3,138],['카자흐스탄',48,67],['인도',22,79],['동해',40,134.5],['서해',35.6,123.4],['티베트고원',32.5,87],['오호츠크해',54,149],['태평양',26,146],['유럽 러시아',56,42]];
+function lands(){return M.land.map(a=>{const p=[];let x=0,y=0;for(let i=0;i<a.length;i+=2)p.push([(x+=a[i])/20,(y+=a[i+1])/20]);return p})}
+function paint(){ // 지도 그림: 바다, 땅, 산의 음영, 해안선
+  const k=4,W=M.nx*k,Hh=M.ny*k,c=document.createElement('canvas');c.width=W;c.height=Hh;const g=c.getContext('2d'),P=new Path2D();
+  g.fillStyle='#93c8d1';g.fillRect(0,0,W,Hh);for(const r of lands()){r.forEach(([x,y],i)=>P[i?'lineTo':'moveTo']((x-M.lon0+.125)*4*k,(M.lat0-y+.125)*4*k));P.closePath()}
+  const h=Uint8Array.from(atob(M.h),c=>c.charCodeAt()),z=i=>(h[i]/255)**2*6,s=document.createElement('canvas');s.width=M.nx;s.height=M.ny;const q=s.getContext('2d'),im=q.createImageData(M.nx,M.ny);
+  for(let j=0;j<M.ny;j++)for(let i=0;i<M.nx;i++){const n=j*M.nx+i,e=z(n+(i<M.nx-1))-z(n-(i>0)),u=z(n-(j>0)*M.nx)-z(n+(j<M.ny-1)*M.nx),v=Math.max(-.3,Math.min(.16,(e*.6-u*.6)*-.32)),t=Math.min(z(n)/5,1),b=1+v;im.data.set([(246-t*34)*b,(240-t*52)*b,(222-t*70)*b,255],n*4)}
+  q.putImageData(im,0,0);g.save();g.clip(P,'nonzero');g.imageSmoothingQuality='high';g.drawImage(s,0,0,W,Hh);g.restore();g.strokeStyle='#5d7a78';g.lineWidth=1.6;g.stroke(P);return{c,z}}
+function flatten(){$('stage').querySelectorAll('canvas,.lab').forEach(e=>e.remove())}
+function flat(){ // 3D를 쓸 수 없는 기기: 같은 경로를 평면에
+  const st=$('stage'),c=document.createElement('canvas'),g=c.getContext('2d');if(!g){$('msg').textContent='이 기기에서는 지도를 그릴 수 없어 숫자와 그래프만 보여 드립니다';return{set(){},time(){}}}
+  $('msg')?.remove();st.prepend(c);const L=lands();let t=48;
+  const draw=()=>{const W=st.clientWidth,Q=st.clientHeight,d=Math.min(devicePixelRatio,2);if(!W||!J)return;c.width=W*d;c.height=Q*d;g.scale(d,d);const la=[],lo=[];for(let i=0;i<17;i++)for(let m=0;m<25;m++){la.push(J.la(i,m));lo.push(J.lo(i,m))}
+    const a0=Math.min(...la)-3,a1=Math.max(...la)+3,o0=Math.min(...lo)-4,o1=Math.max(...lo)+4,cs=Math.cos((a0+a1)/2*Math.PI/180),z=Math.min(W/(o1-o0)/cs,Q/(a1-a0)),X=o=>W/2+(o-(o0+o1)/2)*cs*z,Y=a=>Q/2-(a-(a0+a1)/2)*z;
+    g.fillStyle='#93c8d1';g.fillRect(0,0,W,Q);g.fillStyle='#f3ecd9';g.strokeStyle='#5d7a78';for(const r of L){g.beginPath();r.forEach(([x,y],i)=>g[i?'lineTo':'moveTo'](X(x),Y(y)));g.closePath();g.fill();g.stroke()}
+    const n1=(48-t)/3;for(let k=0;k<26;k++){const m=k===25?J.m:k;if(k===J.m)continue;g.lineWidth=k===25?5:1.5;for(let i=16;i>n1;i--){g.strokeStyle=`rgb(${hue(J.T(i,m))})`;g.beginPath();g.moveTo(X(J.lo(i,m)),Y(J.la(i,m)));g.lineTo(X(J.lo(i-1,m)),Y(J.la(i-1,m)));g.stroke()}}
+    g.fillStyle='#14282d';g.font='700 14px sans-serif';g.fillText(I.cities[S.c][0],X(J.lo(0,12))+8,Y(J.la(0,12))+5);g.fillText('이틀 전',X(J.lo(16,J.m))+8,Y(J.la(16,J.m))+5)};
+  const fo=new ResizeObserver(draw);fo.observe(st);return{set:draw,time(x){t=x;draw()}}}
+async function globe(){
+  const G=await import('./three.webgpu.min.js'),st=$('stage'),R=new G.WebGPURenderer({antialias:true,forceWebGL:true});await R.init(); // WebGPU는 실제 기기에서 확인한 뒤 켠다
+  R.onDeviceLost=()=>{if(view?.dead)return;view&&(view.dead=true);R.setAnimationLoop(null);flatten();view=flat();view.set();view.time(S.t)};
+  R.setPixelRatio(Math.min(devicePixelRatio,2));R.setClearColor(0xdff0ee,1);st.prepend(R.domElement);
+  const sc=new G.Scene(),cam=new G.PerspectiveCamera(30,1,.01,12),{c,z}=paint(),tx=new G.CanvasTexture(c);tx.colorSpace=G.SRGBColorSpace;tx.anisotropy=8;
+  const nx=361,ny=181,pos=new Float32Array(nx*ny*3),uv=new Float32Array(nx*ny*2),ix=[];
+  for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){const n=j*nx+i;pos.set(vec(M.lat0-j/2,M.lon0+i/2,1+z(j*2*M.nx+i*2)*EX),n*3);uv.set([(i*2+.5)/M.nx,1-(j*2+.5)/M.ny],n*2);if(i<nx-1&&j<ny-1)ix.push(n,n+nx,n+1,n+1,n+nx,n+nx+1)}
+  const g=new G.BufferGeometry();g.setAttribute('position',new G.BufferAttribute(pos,3));g.setAttribute('uv',new G.BufferAttribute(uv,2));g.setIndex(ix);
+  sc.add(new G.Mesh(g,new G.MeshBasicNodeMaterial({map:tx})));sc.add(new G.Mesh(new G.SphereGeometry(.996,96,64),new G.MeshBasicNodeMaterial({color:0x93c8d1})));
+  const N=96,SD=6,tm=new G.MeshBasicNodeMaterial({vertexColors:true}),dm=new G.MeshBasicNodeMaterial({color:0x14282d}),sm=new G.LineBasicNodeMaterial({color:0x14282d,transparent:true,opacity:.16});
+  let tube,dash,shade,P=[],target=new G.Vector3(),dir=[],dist=2,cur=48,dirty=0;
+  const head=new G.InstancedMesh(new G.SphereGeometry(1,12,8),new G.MeshBasicNodeMaterial({color:0xffffff}),25),ring=new G.Mesh(new G.SphereGeometry(1,16,12),new G.MeshBasicNodeMaterial({color:0xd0392b}));head.frustumCulled=false;sc.add(head,ring);
+  const spots=NAMES.map(([n,a,o])=>{const e=el('span','lab land',n);st.append(e);return{e,p:new G.Vector3(...vec(a,o,1.004))}}),pts=[0,1,2].map(()=>{const e=el('span','lab pt');st.append(e);return{e,p:new G.Vector3()}});
+  const curve=f=>new G.CatmullRomCurve3([...Array(17)].map((_,i)=>new G.Vector3(...f(16-i))),false,'centripetal');
+  const sample=c=>{const a=[];for(let i=0;i<=N;i++)a.push(c.getPoint(i/N));return a};
+  const clear=o=>{if(o){sc.remove(o);o.geometry.dispose()}};
+  // 경로를 시간 순서로 엮어, 재생할 때 그리는 범위만 늘린다
+  function weave(paths,rad,col,skip){const K=paths.length,ps=new Float32Array(K*(N+1)*SD*3),cs=col&&new Float32Array(ps.length),id=[],t=new G.Vector3(),a=new G.Vector3(),b=new G.Vector3(),q=new G.Color();
+    paths.forEach((p,k)=>p.forEach((v,i)=>{t.copy(p[Math.min(i+1,N)]).sub(p[Math.max(i-1,0)]).normalize();a.copy(v).normalize().cross(t).normalize();b.crossVectors(t,a);const r=rad(k,i);if(col){const w=col(k,i);q.setRGB(w[0]/255,w[1]/255,w[2]/255,G.SRGBColorSpace)}
+      for(let s=0;s<SD;s++){const n=((k*(N+1)+i)*SD+s)*3,x=Math.cos(s/SD*6.2832)*r,y=Math.sin(s/SD*6.2832)*r;ps.set([v.x+a.x*x+b.x*y,v.y+a.y*x+b.y*y,v.z+a.z*x+b.z*y],n);if(col)cs.set([q.r,q.g,q.b],n)}}));
+    for(let i=0;i<N;i++)for(let k=0;k<K;k++)for(let s=0;s<SD;s++){const o=(k*(N+1)+i)*SD,e=o+s,f=o+(s+1)%SD;if(skip&&i%4>1)id.push(e,e,e,e,e,e);else id.push(e,f,e+SD,f,f+SD,e+SD)}
+    const g=new G.BufferGeometry();g.setAttribute('position',new G.BufferAttribute(ps,3));if(col)g.setAttribute('color',new G.BufferAttribute(cs,3));g.setIndex(id);g.per=K*SD*6;return g}
+  const e1=new G.Vector3(),e2=new G.Vector3(),up=new G.Vector3();
+  function aim(){ // 경로 전체가 화면에 들어오는 가장 가까운 거리
+    const f=target.clone().normalize();e1.set(0,1,0).cross(f).normalize();up.crossVectors(f,e1);const y=S.yaw+(cur-48)/48*.22,tilt=.78;
+    e2.copy(up).multiplyScalar(-Math.cos(y)).addScaledVector(e1,Math.sin(y));const d=f.clone().multiplyScalar(Math.cos(tilt)).addScaledVector(e2,Math.sin(tilt));cam.up.copy(f);cam.position.copy(target).addScaledVector(d,dist);cam.lookAt(target);cam.updateMatrixWorld()}
+  const v=new G.Vector3();
+  function fit(){if(!P.length)return;const yaw=S.yaw,c0=cur;let lo=.12,hi=4;const ok=()=>{for(const w of[0,48]){cur=w;aim();for(const p of dir){v.copy(p).project(cam);if(Math.abs(v.x)>.86||v.y>.8||v.y<-.84)return false}}return true};for(let i=0;i<14;i++){dist=(lo+hi)/2;ok()?hi=dist:lo=dist}dist=hi;S.yaw=yaw;cur=c0}
+  function labels(){const W=st.clientWidth,Q=st.clientHeight,used=[];const put=(o,dy,must)=>{v.copy(o.p);const back=v.dot(cam.position)<v.lengthSq();v.project(cam);let x=(v.x+1)/2*W-o.w/2,y=(1-v.y)/2*Q+dy;if(must){x=Math.max(6,Math.min(W-o.w-6,x));y=Math.max(4,Math.min(Q-o.h-4,y))}const hit=()=>used.some(u=>x<u[0]+u[2]+4&&x+o.w+4>u[0]&&y<u[1]+u[3]+2&&y+o.h+2>u[1]);if(must&&hit())y+=o.h+Math.abs(dy);const bad=back||x<4||y<4||x+o.w>W-4||y+o.h>Q-4||hit()||o.off;o.e.style.visibility=bad?'hidden':'visible';if(!bad){used.push([x,y,o.w,o.h]);o.e.style.transform=`translate(${x}px,${y}px)`}};
+    pts.forEach((o,i)=>put(o,i?-34:12,true));const keep=used.length;
+    if(P.length)for(const m of[J.m,0,24])for(let i=0;i<=N;i+=6){v.copy(P[m][i]).project(cam);used.push([(v.x+1)/2*W-7,(1-v.y)/2*Q-7,14,14])}spots.forEach(o=>put(o,-8,false))}
+  function draw(){dirty=0;if(!tube)return;const f=cur/48*N,n=Math.floor(f);for(const o of[tube,dash])o.geometry.setDrawRange(0,n*o.geometry.per);shade.geometry.setDrawRange(0,n*50);
+    const r=dist*.0052,mt=new G.Matrix4();P.forEach((p,k)=>{v.copy(p[Math.min(n,N)]).lerp(p[Math.min(n+1,N)],f-n);if(k===J.m){ring.position.copy(v);ring.scale.setScalar(r*2.1)}const s=k===J.m||cur>=48?0:r;mt.makeScale(s,s,s).setPosition(v);head.setMatrixAt(k,mt)});head.instanceMatrix.needsUpdate=true;
+    pts[2].off=false;pts[1].off=cur<23.5;aim();R.render(sc,cam);labels();view&&(view.stat={calls:R.info.render.drawCalls,tris:R.info.render.triangles,webgpu:!!R.backend.isWebGPUBackend})}
+  const kick=()=>{dirty||=requestAnimationFrame(draw)};
+  const size=()=>{const w=st.clientWidth,h=st.clientHeight;if(!w||!h)return;R.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();[...spots,...pts].forEach(o=>{o.w=o.e.offsetWidth;o.h=o.e.offsetHeight});fit();kick()};
+  
+  let x0=null,y0=0;st.addEventListener('pointerdown',e=>{x0=e.clientX;y0=S.yaw});st.addEventListener('pointermove',e=>{if(x0!=null&&J){S.yaw=Math.max(-1.1,Math.min(1.1,y0-(e.clientX-x0)/260));kick()}});for(const k of['pointerup','pointercancel','pointerleave'])st.addEventListener(k,()=>x0=null);
+  const vo=new ResizeObserver(size);vo.observe(st);$('msg').remove();
+  return{redraw:kick,time(t){cur=t;kick()},set(){
+    [tube,dash,shade].forEach(clear);const at=(i,m,r)=>vec(J.la(i,m),J.lo(i,m),r??1.004+km(J.p(i,m))*EX);
+    P=[...Array(25)].map((_,m)=>sample(curve(i=>at(i,m))));const us=[sample(curve(i=>vec(J.gla(i),J.glo(i),1.006+J.z[i]*EX)))];
+    dir=P.flatMap(p=>p.filter((_,i)=>i%16===0)).concat(us[0].filter((_,i)=>i%16===0));const b=new G.Box3().setFromPoints(dir);b.getCenter(target).normalize();cur=48;S.yaw=0;fit();
+    const u=(i,f)=>lerp(f,(N-i)/N*16),w=dist*.0021;
+    tube=new G.Mesh(weave(P,(k,i)=>w*(k===J.m?3.1:1),(k,i)=>{const h=hue(u(i,q=>J.T(q,k)));return k===J.m?h:h.map(x=>x+(255-x)*.22)}),tm);dash=new G.Mesh(weave(us,()=>w*1.25,null,true),dm);
+    const sh=[];for(let i=0;i<N;i++)for(const p of P)for(const q of[p[i],p[i+1]]){v.copy(q).normalize();const la=Math.asin(v.y)*57.2958,lo=(Math.atan2(-v.z,v.x)*57.2958+360)%360,gi=Math.max(0,Math.min(M.nx-1,Math.round((lo-M.lon0)*4))),gj=Math.max(0,Math.min(M.ny-1,Math.round((M.lat0-la)*4)));v.multiplyScalar(1.003+z(gj*M.nx+gi)*EX);sh.push(v.x,v.y,v.z)}
+    shade=new G.LineSegments(new G.BufferGeometry().setAttribute('position',new G.Float32BufferAttribute(sh,3)),sm);for(const o of[tube,dash,shade]){o.frustumCulled=false;sc.add(o)}
+    const m=P[J.m];pts[0].e.textContent=I.cities[S.c][0];pts[0].p.copy(m[N]);pts[1].e.textContent='하루 전';pts[1].p.copy(m[N/2]);pts[2].e.textContent='이틀 전';pts[2].p.copy(m[0]);pts.forEach(o=>{o.w=o.e.offsetWidth;o.h=o.e.offsetHeight});kick()}}}
+async function boot(){
+  try{[I,M,V]=await Promise.all([get('data/index.json?'+Date.now()),get('map.json'),get('verification.json').catch(()=>null)])}catch{return fail()}
+  if(!(S.c<I.cities.length))S.c=0;if(!(S.h<3))S.h=1;
+  $('city').replaceChildren(...I.cities.map((c,i)=>{const o=el('option','',c[0]);o.value=i;return o}));$('city').value=S.c;
+  const A=I.arrive.map(Date.parse),near=A.map(a=>Math.abs(a-Date.now()));base0=near.indexOf(Math.min(...near));stale=near[base0]>4*H;
+  const seg=(id,L,on)=>$(id).replaceChildren(...L.map(([a,b],i)=>{const x=el('button','',a);x.append(el('small','',b));x.onclick=()=>on(i);return x}));
+  const ks=[0,1,2].filter(k=>base0+k*4<A.length);seg('arr',ks.map(k=>[stale?`${k*24}시간 뒤`:['지금','내일','모레'][k],brief(A[base0+k*4])]),i=>{S.k=i;show(true)});
+  seg('hgt',I.heights.map(h=>[h[0],`약 ${h[2]}km`]),i=>{S.h=i;show(true)});
+  $('src').replaceChildren(...[`이틀 동안 3시간 간격의 바람을 따라 거꾸로 거슬러 간 길입니다. 도착 시각은 6시간 간격이며 지금과 가장 가까운 시각을 씁니다.`,`여러 공기가 섞이는 것은 계산에 넣지 않았습니다. 그래서 길 하나보다 다발 전체를 보는 편이 정확합니다.`,`땅바닥의 공기가 아니라 고른 높이의 공기입니다. 화면의 높이와 산은 실제보다 50배 과장했습니다.`,`바람·기온·수증기: ECMWF 공개 예보 ${when(Date.parse(I.base))} 시작분 (CC BY 4.0, 0.5도 격자로 줄임). 비교: 미국 해양대기청 GFS.`,`지도: Natural Earth, 지형: GFS 지면고도.`,`이미 지난 시각도 관측이 아니라 그때 나온 짧은 예보의 바람을 씁니다. 공식 예보나 대기질 정보가 아닙니다.`].map(t=>el('li','',t)));
+  const g=globe().catch(e=>{console.warn('평면 지도로 바꿈:',e.message);flatten();return flat()});
+  await city();view=await g;if(J){view.set();calm?seek(48):start()}window.__air={S,get view(){return view},seek:t=>{stop();seek(t)}}}
+boot();
+</script></body></html>
